@@ -272,6 +272,14 @@ export function Bookshelf() {
               </button>
             </div>
 
+            <a
+              href="/eink"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] hover:bg-black/5 dark:hover:bg-white/10 text-xs sm:text-sm font-medium transition-colors"
+              title="Kindle / 墨水屏极简阅读模式"
+            >
+              <span>墨水屏版</span>
+            </a>
+
             <Link
               href="/opds"
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] hover:bg-black/5 dark:hover:bg-white/10 text-xs sm:text-sm font-medium transition-colors"

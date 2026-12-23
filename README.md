@@ -21,6 +21,7 @@
 - **OPDS 双向集成**：
   - **OPDS 客户端（`/opds`）**：支持添加多个 OPDS 1.2 (Atom XML) / OPDS 2.0 (JSON) 书源（如 Calibre-Web、Komga、Standard Ebooks、Project Gutenberg，支持 Basic Auth），站内浏览目录、搜索并一键导入 EPUB 到本地书架。
   - **OPDS 服务端（`/api/opds`）**：将本地书库发布为标准 OPDS 1.2 Atom Feed（含 OpenSearch 搜索与 Basic Auth），可直接被 KOReader、静读天下（Moon+ Reader）等客户端订阅下载。
+- **墨水屏专版（`/eink`）**：专为 Kindle Paperwhite 4、Kobo、PocketBook 等老旧 WebKit 墨水屏浏览器打造，纯服务端 HTML + 经典 CSS 高对比度黑白排版（零 React/JS 依赖），支持自动识别 User-Agent 跳转、服务端分页、目录跳转、四档字号，并与手机/电脑端共用 SQLite 阅读进度实时双向同步（访问 `/?mode=full` 可切回完整版）。
 - **零外部依赖**：数据全部存储在 `./data` 目录（`reader.db` + `books/` + `covers/`），方便备份与迁移；支持可选访问密码保护。
 
 ## 快速启动
