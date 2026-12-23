@@ -385,7 +385,9 @@ export function EpubReader({ bookId }: EpubReaderProps) {
         height: "100%",
         flow: isScrolled ? "scrolled-doc" : "paginated",
         spread: isScrolled ? "none" : s.spread,
-        allowScriptedContent: false,
+        // Required so WebKit/iOS Safari fires click/touch/keydown listeners inside the iframe.
+        // Untrusted EPUB <script> tags are stripped via book.spine.hooks.content on book load.
+        allowScriptedContent: true,
       });
 
       renditionRef.current = rendition;
@@ -446,7 +448,7 @@ export function EpubReader({ bookId }: EpubReaderProps) {
         }
       );
 
-      // Attach keyboard, touch swipe & 3-zone tap inside rendered iframe
+      // Attach keyboard, touch swipe, iOS-safe tap & desktop click inside rendered iframe
       rendition.on(
         "rendered",
         (
@@ -461,15 +463,77 @@ export function EpubReader({ bookId }: EpubReaderProps) {
           const win = view?.window;
           if (!doc || !win) return;
 
-          let touchStartX = 0;
-          let touchStartY = 0;
+          // Prevent duplicate listener binding if epubjs re-emits rendered for same doc
+          const flaggedDoc = doc as Document & { __inkleafBound?: boolean };
+          if (flaggedDoc.__inkleafBound) {
+            syncHighlightsToRendition(rendition, highlightsRef.current);
+            return;
+          }
+          flaggedDoc.__inkleafBound = true;
+
+          let touchStartScreenX = 0;
+          let touchStartScreenY = 0;
+          let touchStartTime = 0;
+          let touchMoved = false;
+          let lastTouchHandledAt = 0;
+
+          const computeViewportRatio = (clientX: number, screenX?: number): number => {
+            const containerEl = viewerRef.current;
+            const iframeEl = view?.iframe;
+            if (containerEl && iframeEl) {
+              const containerRect = containerEl.getBoundingClientRect();
+              const iframeRect = iframeEl.getBoundingClientRect();
+              const parentX = iframeRect.left + clientX;
+              if (containerRect.width > 0) {
+                const r = (parentX - containerRect.left) / containerRect.width;
+                if (Number.isFinite(r) && r >= -0.05 && r <= 1.05) {
+                  return Math.max(0, Math.min(1, r));
+                }
+              }
+            }
+            if (typeof screenX === "number" && window.innerWidth > 0) {
+              return Math.max(0, Math.min(1, screenX / window.innerWidth));
+            }
+            return 0.5;
+          };
+
+          const handleZoneTap = (clientX: number, screenX?: number) => {
+            setSelection(null);
+            if (settingsRef.current.flow !== "paginated") {
+              setBarsVisible((v) => !v);
+              return;
+            }
+            const ratio = computeViewportRatio(clientX, screenX);
+            if (ratio < 0.3) {
+              rendition.prev();
+            } else if (ratio > 0.7) {
+              rendition.next();
+            } else {
+              setBarsVisible((v) => !v);
+            }
+          };
 
           doc.addEventListener(
             "touchstart",
             (e: TouchEvent) => {
               if (e.touches.length === 1) {
-                touchStartX = e.touches[0].screenX;
-                touchStartY = e.touches[0].screenY;
+                touchStartScreenX = e.touches[0].screenX;
+                touchStartScreenY = e.touches[0].screenY;
+                touchStartTime = Date.now();
+                touchMoved = false;
+              }
+            },
+            { passive: true }
+          );
+
+          doc.addEventListener(
+            "touchmove",
+            (e: TouchEvent) => {
+              if (e.touches.length !== 1) return;
+              const dx = Math.abs(e.touches[0].screenX - touchStartScreenX);
+              const dy = Math.abs(e.touches[0].screenY - touchStartScreenY);
+              if (dx > 12 || dy > 12) {
+                touchMoved = true;
               }
             },
             { passive: true }
@@ -478,58 +542,72 @@ export function EpubReader({ bookId }: EpubReaderProps) {
           doc.addEventListener(
             "touchend",
             (e: TouchEvent) => {
-              if (settingsRef.current.flow !== "paginated") return;
               if (e.changedTouches.length !== 1) return;
-              const dx = e.changedTouches[0].screenX - touchStartX;
-              const dy = e.changedTouches[0].screenY - touchStartY;
-              if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+              const target = e.target as HTMLElement | null;
+              if (target?.closest("a")) return;
+
+              const touch = e.changedTouches[0];
+              const dx = touch.screenX - touchStartScreenX;
+              const dy = touch.screenY - touchStartScreenY;
+              const dt = Date.now() - touchStartTime;
+
+              // Check text selection (user may be dragging selection handles)
+              const selText = win.getSelection()?.toString()?.trim();
+              if (selText) return;
+
+              // 1. Horizontal swipe in paginated mode
+              if (
+                settingsRef.current.flow === "paginated" &&
+                Math.abs(dx) > 40 &&
+                Math.abs(dx) > Math.abs(dy) * 1.25
+              ) {
+                lastTouchHandledAt = Date.now();
                 if (dx < 0) rendition.next();
                 else rendition.prev();
+                return;
+              }
+
+              // 2. Direct tap detection (reliable on iPhone Safari where click may not fire)
+              if (!touchMoved && Math.abs(dx) < 14 && Math.abs(dy) < 14 && dt < 400) {
+                lastTouchHandledAt = Date.now();
+                handleZoneTap(touch.clientX, touch.screenX);
               }
             },
             { passive: true }
           );
 
           doc.addEventListener("click", (e: MouseEvent) => {
-            // Ignore if text is selected or clicking a link
+            // Skip synthetic click fired right after touch handling
+            if (Date.now() - lastTouchHandledAt < 500) return;
+
             const selText = win.getSelection()?.toString()?.trim();
             if (selText) return;
             const target = e.target as HTMLElement | null;
             if (target?.closest("a")) return;
 
-            setSelection(null);
-
-            const containerEl = viewerRef.current;
-            const iframeEl = view?.iframe;
-            let ratio = 0.5;
-            if (containerEl && iframeEl) {
-              const containerRect = containerEl.getBoundingClientRect();
-              const iframeRect = iframeEl.getBoundingClientRect();
-              const parentX = iframeRect.left + e.clientX;
-              if (containerRect.width > 0) {
-                ratio = (parentX - containerRect.left) / containerRect.width;
-              }
-            }
-            if (settingsRef.current.flow === "paginated") {
-              if (ratio < 0.25) {
-                rendition.prev();
-              } else if (ratio > 0.75) {
-                rendition.next();
-              } else {
-                setBarsVisible((v) => !v);
-              }
-            } else {
-              setBarsVisible((v) => !v);
-            }
+            handleZoneTap(e.clientX, e.screenX);
           });
 
           doc.addEventListener("keydown", (e: KeyboardEvent) => {
-            if (e.key === "ArrowRight" || e.key === " ") {
+            if (
+              e.key === "ArrowRight" ||
+              e.key === "PageDown" ||
+              (e.key === " " && !e.shiftKey)
+            ) {
               e.preventDefault();
               rendition.next();
-            } else if (e.key === "ArrowLeft") {
+            } else if (
+              e.key === "ArrowLeft" ||
+              e.key === "PageUp" ||
+              (e.key === " " && e.shiftKey)
+            ) {
               e.preventDefault();
               rendition.prev();
+            } else if (e.key === "Escape") {
+              setNavOpen(false);
+              setAiOpen(false);
+              setAppearanceOpen(false);
+              setSelection(null);
             }
           });
 
@@ -651,6 +729,16 @@ export function EpubReader({ bookId }: EpubReaderProps) {
           return;
         }
 
+        // Strip any untrusted <script> tags from EPUB content so allowScriptedContent stays safe
+        const spineHooks = (
+          book.spine as unknown as {
+            hooks?: { content?: { register: (fn: (doc: Document) => void) => void } };
+          }
+        )?.hooks;
+        spineHooks?.content?.register((doc: Document) => {
+          doc.querySelectorAll("script").forEach((el) => el.remove());
+        });
+
         const nav = await book.loaded.navigation;
         const mappedToc = mapToc(nav?.toc);
         tocRef.current = mappedToc;
@@ -708,12 +796,23 @@ export function EpubReader({ bookId }: EpubReaderProps) {
   // Global keyboard shortcuts when focus is outside iframe
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA") return;
-      if (e.key === "ArrowRight") {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || target?.isContentEditable) {
+        return;
+      }
+      if (
+        e.key === "ArrowRight" ||
+        e.key === "PageDown" ||
+        (e.key === " " && !e.shiftKey && tag !== "BUTTON" && tag !== "A")
+      ) {
         e.preventDefault();
         renditionRef.current?.next();
-      } else if (e.key === "ArrowLeft") {
+      } else if (
+        e.key === "ArrowLeft" ||
+        e.key === "PageUp" ||
+        (e.key === " " && e.shiftKey && tag !== "BUTTON" && tag !== "A")
+      ) {
         e.preventDefault();
         renditionRef.current?.prev();
       } else if (e.key === "Escape") {
@@ -1059,6 +1158,20 @@ export function EpubReader({ bookId }: EpubReaderProps) {
             "--reader-px": `${settings.marginHorizontal}px`,
           } as React.CSSProperties
         }
+        onClick={(e) => {
+          const target = e.target as HTMLElement | null;
+          if (target?.closest("button, a, input, textarea")) return;
+          if (settingsRef.current.flow !== "paginated") {
+            setBarsVisible((v) => !v);
+            return;
+          }
+          const rect = e.currentTarget.getBoundingClientRect();
+          if (rect.width <= 0) return;
+          const ratio = (e.clientX - rect.left) / rect.width;
+          if (ratio < 0.3) renditionRef.current?.prev();
+          else if (ratio > 0.7) renditionRef.current?.next();
+          else setBarsVisible((v) => !v);
+        }}
       >
         {loading && (
           <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 opacity-70">
