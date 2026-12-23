@@ -58,7 +58,7 @@ export interface ReaderSettings {
   fontFamily: ReaderFont;
   fontSize: number; // 14 - 28
   lineHeight: number; // 1.4 - 2.2
-  marginHorizontal: number; // 16 - 96
+  marginHorizontal: number; // 8 - 120
   spread: "auto" | "none"; // desktop 2-column vs 1-column
 }
 

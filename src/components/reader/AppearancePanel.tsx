@@ -215,7 +215,7 @@ export function AppearancePanel({
         </div>
 
         {/* Horizontal Margin */}
-        <div className="hidden sm:block">
+        <div>
           <div className="flex items-center justify-between text-xs mb-1.5">
             <span className="text-[var(--text-muted)]">页边距</span>
             <span className="font-medium tabular-nums">
@@ -224,8 +224,8 @@ export function AppearancePanel({
           </div>
           <input
             type="range"
-            min={16}
-            max={80}
+            min={8}
+            max={120}
             step={4}
             value={settings.marginHorizontal}
             onChange={(e) =>

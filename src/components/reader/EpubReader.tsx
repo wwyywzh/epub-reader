@@ -865,17 +865,6 @@ export function EpubReader({ bookId }: EpubReaderProps) {
       );
     } else if (renditionRef.current) {
       applyThemeToRendition(renditionRef.current, next);
-      if (
-        patch.marginHorizontal !== undefined &&
-        patch.marginHorizontal !== settings.marginHorizontal
-      ) {
-        requestAnimationFrame(() => {
-          const r = renditionRef.current as unknown as {
-            resize: (w?: number, h?: number, cfi?: string) => void;
-          } | null;
-          r?.resize(undefined, undefined, currentCfiRef.current || undefined);
-        });
-      }
     }
 
     // Persist reader settings to SQLite so other devices inherit preferences too
@@ -885,6 +874,25 @@ export function EpubReader({ bookId }: EpubReaderProps) {
       body: JSON.stringify({ reader: next }),
     }).catch(() => {});
   }
+
+  // Resize epub.js rendition after React commits updated horizontal margin padding
+  useEffect(() => {
+    const rendition = renditionRef.current as unknown as {
+      resize?: (w?: number, h?: number, cfi?: string) => void;
+    } | null;
+    const viewer = viewerRef.current;
+    if (!rendition?.resize || !viewer) return;
+
+    const timer = setTimeout(() => {
+      const w = viewer.clientWidth;
+      const h = viewer.clientHeight;
+      if (w > 0 && h > 0) {
+        rendition.resize?.(w, h, currentCfiRef.current || undefined);
+      }
+    }, 50);
+
+    return () => clearTimeout(timer);
+  }, [settings.marginHorizontal]);
 
   // Bookmarks
   const existingBookmark = bookmarks.find((b) => b.cfi === currentCfi);
@@ -1358,12 +1366,7 @@ export function EpubReader({ bookId }: EpubReaderProps) {
 
       {/* Main Reader Viewport */}
       <div
-        className="relative flex-1 w-full h-full pt-14 pb-12 px-3 sm:px-[var(--reader-px)]"
-        style={
-          {
-            "--reader-px": `${settings.marginHorizontal}px`,
-          } as React.CSSProperties
-        }
+        className="relative flex-1 w-full h-full pt-14 pb-12"
         onClick={(e) => {
           const target = e.target as HTMLElement | null;
           if (target?.closest("button, a, input, textarea")) return;
@@ -1419,9 +1422,14 @@ export function EpubReader({ bookId }: EpubReaderProps) {
         )}
 
         <div
-          ref={viewerRef}
           className="w-full h-full max-w-5xl mx-auto"
-        />
+          style={{
+            paddingLeft: `min(${settings.marginHorizontal}px, 22vw)`,
+            paddingRight: `min(${settings.marginHorizontal}px, 22vw)`,
+          }}
+        >
+          <div ref={viewerRef} className="w-full h-full" />
+        </div>
       </div>
 
       {/* Text Selection Floating Action Bar */}
