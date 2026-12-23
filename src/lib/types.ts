@@ -1,0 +1,120 @@
+export interface Book {
+  id: string;
+  title: string;
+  author: string;
+  description: string;
+  language: string;
+  file_path: string;
+  cover_path: string | null;
+  file_size: number;
+  created_at: number;
+  last_opened_at: number | null;
+  // Joined from reading_progress
+  cfi?: string | null;
+  percentage?: number;
+  chapter_title?: string | null;
+  progress_updated_at?: number | null;
+}
+
+export interface ReadingProgress {
+  book_id: string;
+  cfi: string;
+  percentage: number;
+  chapter_title: string;
+  spine_index: number;
+  updated_at: number;
+}
+
+export interface Bookmark {
+  id: string;
+  book_id: string;
+  cfi: string;
+  label: string;
+  percentage: number;
+  created_at: number;
+}
+
+export type HighlightColor = "yellow" | "green" | "blue" | "pink";
+
+export interface Highlight {
+  id: string;
+  book_id: string;
+  cfi_range: string;
+  text: string;
+  note: string;
+  color: HighlightColor;
+  chapter_title: string;
+  created_at: number;
+  updated_at: number;
+}
+
+export type ReaderTheme = "light" | "sepia" | "dark";
+export type ReaderFlow = "paginated" | "scrolled";
+export type ReaderFont = "system" | "serif" | "sans";
+
+export interface ReaderSettings {
+  theme: ReaderTheme;
+  flow: ReaderFlow;
+  fontFamily: ReaderFont;
+  fontSize: number; // 14 - 28
+  lineHeight: number; // 1.4 - 2.2
+  marginHorizontal: number; // 16 - 96
+  spread: "auto" | "none"; // desktop 2-column vs 1-column
+}
+
+export interface AiSettings {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  systemPrompt: string;
+}
+
+export interface AiSettingsPublic {
+  baseUrl: string;
+  hasApiKey: boolean;
+  apiKeyPreview: string;
+  model: string;
+  systemPrompt: string;
+}
+
+export interface AiMessage {
+  id: string;
+  book_id: string;
+  role: "user" | "assistant";
+  content: string;
+  context_text?: string | null;
+  chapter_title?: string | null;
+  created_at: number;
+}
+
+export interface EpubChapter {
+  index: number;
+  href: string;
+  title: string;
+  text: string;
+}
+
+export interface SearchMatch {
+  chapterIndex: number;
+  chapterTitle: string;
+  href: string;
+  excerpt: string;
+}
+
+export const DEFAULT_READER_SETTINGS: ReaderSettings = {
+  theme: "light",
+  flow: "paginated",
+  fontFamily: "serif",
+  fontSize: 18,
+  lineHeight: 1.75,
+  marginHorizontal: 40,
+  spread: "auto",
+};
+
+export const DEFAULT_AI_SETTINGS: AiSettings = {
+  baseUrl: "https://api.openai.com/v1",
+  apiKey: "",
+  model: "gpt-4o-mini",
+  systemPrompt:
+    "你是一位博学、克制且善于启发思考的电子书伴读助手。请结合书籍上下文，用清晰、自然的中文回答读者的问题。",
+};

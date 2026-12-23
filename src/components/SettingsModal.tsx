@@ -1,0 +1,370 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import {
+  CheckCircle2,
+  KeyRound,
+  Loader2,
+  Sparkles,
+  X,
+  AlertCircle,
+} from "lucide-react";
+import { AiSettingsPublic } from "@/lib/types";
+
+interface SettingsModalProps {
+  open: boolean;
+  onClose: () => void;
+}
+
+const PRESETS = [
+  {
+    label: "OpenAI",
+    baseUrl: "https://api.openai.com/v1",
+    model: "gpt-4o-mini",
+  },
+  {
+    label: "DeepSeek",
+    baseUrl: "https://api.deepseek.com/v1",
+    model: "deepseek-chat",
+  },
+  {
+    label: "Ollama (本地)",
+    baseUrl: "http://127.0.0.1:11434/v1",
+    model: "qwen2.5:7b",
+  },
+  {
+    label: "OpenRouter",
+    baseUrl: "https://openrouter.ai/api/v1",
+    model: "openai/gpt-4o-mini",
+  },
+];
+
+export function SettingsModal({ open, onClose }: SettingsModalProps) {
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [testing, setTesting] = useState(false);
+
+  const [baseUrl, setBaseUrl] = useState("");
+  const [apiKey, setApiKey] = useState("");
+  const [apiKeyPreview, setApiKeyPreview] = useState("");
+  const [hasApiKey, setHasApiKey] = useState(false);
+  const [model, setModel] = useState("");
+  const [systemPrompt, setSystemPrompt] = useState("");
+
+  const [hasPassword, setHasPassword] = useState(false);
+  const [envPasswordLocked, setEnvPasswordLocked] = useState(false);
+  const [newPassword, setNewPassword] = useState("");
+  const [clearPassword, setClearPassword] = useState(false);
+
+  const [statusMsg, setStatusMsg] = useState<{
+    type: "ok" | "err";
+    text: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setLoading(true);
+    setStatusMsg(null);
+    setApiKey("");
+    setNewPassword("");
+    setClearPassword(false);
+
+    fetch("/api/settings")
+      .then((r) => r.json())
+      .then(
+        (data: {
+          ai?: AiSettingsPublic;
+          hasPassword?: boolean;
+          envPasswordLocked?: boolean;
+        }) => {
+          if (data.ai) {
+            setBaseUrl(data.ai.baseUrl);
+            setHasApiKey(data.ai.hasApiKey);
+            setApiKeyPreview(data.ai.apiKeyPreview);
+            setModel(data.ai.model);
+            setSystemPrompt(data.ai.systemPrompt);
+          }
+          setHasPassword(Boolean(data.hasPassword));
+          setEnvPasswordLocked(Boolean(data.envPasswordLocked));
+        }
+      )
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, [open]);
+
+  if (!open) return null;
+
+  async function handleSave(e: React.FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setStatusMsg(null);
+    try {
+      const payload: Record<string, unknown> = {
+        ai: {
+          baseUrl,
+          model,
+          systemPrompt,
+          ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
+        },
+      };
+      if (!envPasswordLocked) {
+        if (clearPassword) {
+          payload.accessPassword = "";
+        } else if (newPassword.trim()) {
+          payload.accessPassword = newPassword.trim();
+        }
+      }
+
+      const res = await fetch("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setStatusMsg({ type: "err", text: data.error || "保存失败" });
+        return;
+      }
+      if (data.ai) {
+        setHasApiKey(data.ai.hasApiKey);
+        setApiKeyPreview(data.ai.apiKeyPreview);
+      }
+      setHasPassword(Boolean(data.hasPassword));
+      setApiKey("");
+      setNewPassword("");
+      setClearPassword(false);
+      setStatusMsg({ type: "ok", text: "设置已保存到本地 SQLite" });
+    } catch {
+      setStatusMsg({ type: "err", text: "网络请求失败" });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleTestAi() {
+    setTesting(true);
+    setStatusMsg(null);
+    try {
+      const res = await fetch("/api/ai/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          baseUrl,
+          model,
+          ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
+        }),
+      });
+      const data = await res.json();
+      if (data.ok) {
+        setStatusMsg({
+          type: "ok",
+          text: `AI 接口连接成功（回复：${String(data.reply).slice(0, 40)}）`,
+        });
+      } else {
+        setStatusMsg({ type: "err", text: data.error || "连接测试失败" });
+      }
+    } catch {
+      setStatusMsg({ type: "err", text: "测试请求失败" });
+    } finally {
+      setTesting(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
+      <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-xl">
+        <div className="sticky top-0 z-10 flex items-center justify-between px-6 py-4 border-b border-[var(--border-subtle)] bg-[var(--bg-card)]">
+          <div className="flex items-center gap-2">
+            <Sparkles className="w-5 h-5 text-amber-600" />
+            <h2 className="text-base font-semibold">系统与 AI 设置</h2>
+          </div>
+          <button
+            onClick={onClose}
+            className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
+            aria-label="关闭设置"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {loading ? (
+          <div className="p-12 flex items-center justify-center text-[var(--text-muted)]">
+            <Loader2 className="w-5 h-5 animate-spin mr-2" />
+            加载设置中…
+          </div>
+        ) : (
+          <form onSubmit={handleSave} className="p-6 space-y-6">
+            {/* AI Provider Section */}
+            <section className="space-y-4">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-semibold">
+                  AI 伴读接口（OpenAI 兼容协议）
+                </h3>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {PRESETS.map((p) => (
+                  <button
+                    key={p.label}
+                    type="button"
+                    onClick={() => {
+                      setBaseUrl(p.baseUrl);
+                      setModel(p.model);
+                    }}
+                    className="px-2.5 py-1 rounded-lg text-xs border border-[var(--border-subtle)] hover:border-amber-600/60 hover:text-amber-700 dark:hover:text-amber-400 transition-colors cursor-pointer"
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-muted)] mb-1">
+                  Base URL
+                </label>
+                <input
+                  type="url"
+                  value={baseUrl}
+                  onChange={(e) => setBaseUrl(e.target.value)}
+                  placeholder="https://api.openai.com/v1"
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-transparent text-sm focus:outline-none focus:ring-2 focus:ring-amber-600/40"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-[var(--text-muted)] mb-1">
+                    API Key {hasApiKey && `（已保存: ${apiKeyPreview}）`}
+                  </label>
+                  <input
+                    type="password"
+                    value={apiKey}
+                    onChange={(e) => setApiKey(e.target.value)}
+                    placeholder={
+                      hasApiKey
+                        ? "留空保持原 Key 不变"
+                        : "本地 Ollama 可留空"
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-transparent text-sm focus:outline-none focus:ring-2 focus:ring-amber-600/40"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[var(--text-muted)] mb-1">
+                    模型名称 (Model)
+                  </label>
+                  <input
+                    type="text"
+                    value={model}
+                    onChange={(e) => setModel(e.target.value)}
+                    placeholder="gpt-4o-mini / deepseek-chat"
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-transparent text-sm focus:outline-none focus:ring-2 focus:ring-amber-600/40"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[var(--text-muted)] mb-1">
+                  伴读人设提示词 (System Prompt)
+                </label>
+                <textarea
+                  rows={2}
+                  value={systemPrompt}
+                  onChange={(e) => setSystemPrompt(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-transparent text-sm focus:outline-none focus:ring-2 focus:ring-amber-600/40 resize-none"
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={handleTestAi}
+                disabled={testing}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border-subtle)] text-xs font-medium hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
+              >
+                {testing && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                测试 AI 连接
+              </button>
+            </section>
+
+            {/* Optional Local Password */}
+            <section className="pt-4 border-t border-[var(--border-subtle)] space-y-3">
+              <div className="flex items-center gap-1.5">
+                <KeyRound className="w-4 h-4 text-[var(--text-muted)]" />
+                <h3 className="text-sm font-semibold">访问密码保护（可选）</h3>
+              </div>
+
+              {envPasswordLocked ? (
+                <p className="text-xs text-[var(--text-muted)]">
+                  当前访问密码由环境变量 <code>ACCESS_PASSWORD</code>{" "}
+                  控制，如需修改请更改环境变量。
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  <input
+                    type="password"
+                    value={newPassword}
+                    onChange={(e) => {
+                      setNewPassword(e.target.value);
+                      setClearPassword(false);
+                    }}
+                    placeholder={
+                      hasPassword
+                        ? "输入新密码以修改（留空不变）"
+                        : "未开启密码保护，可在此设置密码"
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-transparent text-sm focus:outline-none focus:ring-2 focus:ring-amber-600/40"
+                  />
+                  {hasPassword && (
+                    <label className="inline-flex items-center gap-2 text-xs text-[var(--text-muted)] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={clearPassword}
+                        onChange={(e) => setClearPassword(e.target.checked)}
+                        className="rounded"
+                      />
+                      关闭访问密码保护
+                    </label>
+                  )}
+                </div>
+              )}
+            </section>
+
+            {statusMsg && (
+              <div
+                className={`flex items-center gap-2 px-3 py-2.5 rounded-xl text-xs ${
+                  statusMsg.type === "ok"
+                    ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+                    : "bg-red-500/10 text-red-600 dark:text-red-400"
+                }`}
+              >
+                {statusMsg.type === "ok" ? (
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                ) : (
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                )}
+                <span>{statusMsg.text}</span>
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2 rounded-xl text-sm text-[var(--text-muted)] hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
+              >
+                关闭
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-amber-700 hover:bg-amber-800 disabled:opacity-50 text-white text-sm font-medium transition-colors cursor-pointer"
+              >
+                {saving && <Loader2 className="w-4 h-4 animate-spin" />}
+                保存设置
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}

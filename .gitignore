@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Next.js
+.next/
+out/
+build/
+
+# Local data (SQLite DB, uploaded EPUBs, extracted covers)
+data/
+
+# Environment
+.env
+.env*.local
+
+# Misc
+.DS_Store
+*.log
+npm-debug.log*
+next-env.d.ts
