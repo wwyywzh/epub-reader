@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/api-guard";
 import { getOpdsSourceById } from "@/lib/db";
-import { buildBasicAuthHeaders } from "@/lib/opds";
+import { assertHttpUrl, buildScopedOpdsHeaders } from "@/lib/opds";
 
 export const runtime = "nodejs";
 
@@ -16,16 +16,16 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const parsed = new URL(url);
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-      return NextResponse.json({ error: "非法协议" }, { status: 400 });
-    }
-  } catch {
-    return NextResponse.json({ error: "无效地址" }, { status: 400 });
+    assertHttpUrl(url);
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "无效地址" },
+      { status: 400 }
+    );
   }
 
   const source = sourceId ? getOpdsSourceById(sourceId) : null;
-  const headers = buildBasicAuthHeaders(source?.username, source?.password);
+  const headers = buildScopedOpdsHeaders(url, source);
 
   try {
     const upstream = await fetch(url, {

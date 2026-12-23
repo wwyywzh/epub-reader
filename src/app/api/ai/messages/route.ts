@@ -5,7 +5,7 @@ import { clearAiMessages, listAiMessages } from "@/lib/db";
 export const runtime = "nodejs";
 
 export async function GET(req: NextRequest) {
-  const denied = await requireAuth();
+  const denied = await requireAuth(req);
   if (denied) return denied;
 
   const bookId = req.nextUrl.searchParams.get("bookId");
@@ -18,7 +18,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  const denied = await requireAuth();
+  const denied = await requireAuth(req);
   if (denied) return denied;
 
   const bookId = req.nextUrl.searchParams.get("bookId");

@@ -14,10 +14,10 @@ export const runtime = "nodejs";
 const VALID_COLORS = new Set<HighlightColor>(["yellow", "green", "blue", "pink"]);
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const denied = await requireAuth();
+  const denied = await requireAuth(req);
   if (denied) return denied;
 
   const { id } = await context.params;
@@ -29,7 +29,7 @@ export async function POST(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const denied = await requireAuth();
+  const denied = await requireAuth(req);
   if (denied) return denied;
 
   const { id } = await context.params;
@@ -59,10 +59,14 @@ export async function POST(
   return NextResponse.json({ highlight }, { status: 201 });
 }
 
-export async function PATCH(req: NextRequest) {
-  const denied = await requireAuth();
+export async function PATCH(
+  req: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  const denied = await requireAuth(req);
   if (denied) return denied;
 
+  const { id } = await context.params;
   const body = await req.json().catch(() => null);
   if (!body || typeof body.id !== "string") {
     return NextResponse.json({ error: "缺少划线 ID" }, { status: 400 });
@@ -72,22 +76,26 @@ export async function PATCH(req: NextRequest) {
   if (typeof body.note === "string") patch.note = body.note;
   if (VALID_COLORS.has(body.color)) patch.color = body.color;
 
-  const highlight = updateHighlight(body.id, patch);
+  const highlight = updateHighlight(body.id, id, patch);
   if (!highlight) {
     return NextResponse.json({ error: "划线不存在" }, { status: 404 });
   }
   return NextResponse.json({ highlight });
 }
 
-export async function DELETE(req: NextRequest) {
-  const denied = await requireAuth();
+export async function DELETE(
+  req: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  const denied = await requireAuth(req);
   if (denied) return denied;
 
+  const { id } = await context.params;
   const highlightId = req.nextUrl.searchParams.get("highlightId");
   if (!highlightId) {
     return NextResponse.json({ error: "缺少 highlightId" }, { status: 400 });
   }
-  const ok = deleteHighlight(highlightId);
+  const ok = deleteHighlight(highlightId, id);
   if (!ok) {
     return NextResponse.json({ error: "划线不存在" }, { status: 404 });
   }

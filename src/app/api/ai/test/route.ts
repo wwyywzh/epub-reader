@@ -5,7 +5,7 @@ import { getAiSettings } from "@/lib/db";
 export const runtime = "nodejs";
 
 export async function POST(req: NextRequest) {
-  const denied = await requireAuth();
+  const denied = await requireAuth(req);
   if (denied) return denied;
 
   const body = await req.json().catch(() => ({}));

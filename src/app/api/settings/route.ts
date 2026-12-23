@@ -9,7 +9,11 @@ import {
   saveTtsSettings,
   setSettingRaw,
 } from "@/lib/db";
-import { getActivePassword } from "@/lib/auth";
+import {
+  AUTH_COOKIE_NAME,
+  getActivePassword,
+  signAuthToken,
+} from "@/lib/auth";
 import { AiSettingsPublic, TtsProvider, TtsSettingsPublic } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -112,18 +116,36 @@ export async function PUT(req: NextRequest) {
     saveTtsSettings(patch);
   }
 
+  let updatedPassword: string | null = null;
   if (
     typeof body.accessPassword === "string" &&
     !process.env.ACCESS_PASSWORD?.trim()
   ) {
-    setSettingRaw("access_password", body.accessPassword.trim());
+    const trimmed = body.accessPassword.trim();
+    updatedPassword = trimmed;
+    setSettingRaw("access_password", trimmed);
   }
 
-  return NextResponse.json({
+  const res = NextResponse.json({
     reader: getReaderSettings(),
     ai: toPublicAiSettings(),
     tts: toPublicTtsSettings(),
     hasPassword: getActivePassword().length > 0,
     envPasswordLocked: Boolean(process.env.ACCESS_PASSWORD?.trim()),
   });
+
+  if (updatedPassword !== null) {
+    if (updatedPassword.length > 0) {
+      res.cookies.set(AUTH_COOKIE_NAME, signAuthToken(updatedPassword), {
+        httpOnly: true,
+        sameSite: "lax",
+        path: "/",
+        maxAge: 60 * 60 * 24 * 30,
+      });
+    } else {
+      res.cookies.delete(AUTH_COOKIE_NAME);
+    }
+  }
+
+  return res;
 }

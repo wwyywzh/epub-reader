@@ -26,7 +26,9 @@ interface ChapterData {
   title: string;
   href: string;
   prevHref: string | null;
+  prevSpineIndex: number | null;
   nextHref: string | null;
+  nextSpineIndex: number | null;
   chunks: string[];
 }
 
@@ -38,11 +40,13 @@ interface TtsPlayerBarProps {
   bookAuthor: string;
   hasCover: boolean;
   spineIndex: number;
+  settingsVersion?: number;
   onAdvanceChapter: (href: string, nextSpineIndex: number) => void;
   onOpenSettings: () => void;
 }
 
 const SPEED_OPTIONS = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
+const MAX_PREFETCH_ENTRIES = 24;
 
 type SleepMode = "off" | "15" | "30" | "60" | "chapter";
 
@@ -54,6 +58,7 @@ export function TtsPlayerBar({
   bookAuthor,
   hasCover,
   spineIndex,
+  settingsVersion = 0,
   onAdvanceChapter,
   onOpenSettings,
 }: TtsPlayerBarProps) {
@@ -79,13 +84,14 @@ export function TtsPlayerBar({
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const prefetchCacheRef = useRef<Map<string, Promise<string>>>(new Map());
-  const objectUrlsRef = useRef<string[]>([]);
+  const objectUrlByKeyRef = useRef<Map<string, string>>(new Map());
   const playSessionRef = useRef(0);
   const loadedSpineRef = useRef<number | null>(null);
   const shouldAutoPlayOnChapterLoadRef = useRef(false);
+  const emptySkipCountRef = useRef(0);
   const sleepDeadlineRef = useRef<number | null>(null);
 
-  // Load saved TTS settings when opened
+  // Load saved TTS settings when opened or after SettingsModal closes
   useEffect(() => {
     if (!open) return;
     fetch("/api/settings", { cache: "no-store" })
@@ -99,14 +105,29 @@ export function TtsPlayerBar({
         }
       })
       .catch(() => {});
-  }, [open]);
+  }, [open, settingsVersion]);
 
   const clearAudioCache = useCallback(() => {
     prefetchCacheRef.current.clear();
-    for (const url of objectUrlsRef.current) {
+    for (const url of objectUrlByKeyRef.current.values()) {
       URL.revokeObjectURL(url);
     }
-    objectUrlsRef.current = [];
+    objectUrlByKeyRef.current.clear();
+  }, []);
+
+  const resetMediaSession = useCallback(() => {
+    if (typeof navigator === "undefined" || !("mediaSession" in navigator)) {
+      return;
+    }
+    try {
+      navigator.mediaSession.playbackState = "none";
+      navigator.mediaSession.setActionHandler("play", null);
+      navigator.mediaSession.setActionHandler("pause", null);
+      navigator.mediaSession.setActionHandler("previoustrack", null);
+      navigator.mediaSession.setActionHandler("nexttrack", null);
+    } catch {
+      // ignore unsupported MediaSession handlers
+    }
   }, []);
 
   const stopPlayback = useCallback(() => {
@@ -128,7 +149,9 @@ export function TtsPlayerBar({
     if (!open) {
       stopPlayback();
       clearAudioCache();
+      resetMediaSession();
       loadedSpineRef.current = null;
+      emptySkipCountRef.current = 0;
       setSleepMode("off");
       setSleepMinutesLeft(null);
       sleepDeadlineRef.current = null;
@@ -137,8 +160,9 @@ export function TtsPlayerBar({
       if (!open) return;
       stopPlayback();
       clearAudioCache();
+      resetMediaSession();
     };
-  }, [open, stopPlayback, clearAudioCache]);
+  }, [open, stopPlayback, clearAudioCache, resetMediaSession]);
 
   // Sleep timer tick
   useEffect(() => {
@@ -192,15 +216,31 @@ export function TtsPlayerBar({
         setChapter(data);
         setChunkIndex(0);
         setLoadingChapter(false);
-        if (shouldAutoPlayOnChapterLoadRef.current && data.chunks.length > 0) {
-          shouldAutoPlayOnChapterLoadRef.current = false;
-          setPlaying(true);
+        if (data.chunks.length > 0) {
+          emptySkipCountRef.current = 0;
+          if (shouldAutoPlayOnChapterLoadRef.current) {
+            shouldAutoPlayOnChapterLoadRef.current = false;
+            setPlaying(true);
+          }
+        } else if (shouldAutoPlayOnChapterLoadRef.current) {
+          if (
+            data.nextHref &&
+            data.nextSpineIndex !== null &&
+            emptySkipCountRef.current < 10
+          ) {
+            emptySkipCountRef.current += 1;
+            onAdvanceChapter(data.nextHref, data.nextSpineIndex);
+          } else {
+            shouldAutoPlayOnChapterLoadRef.current = false;
+            emptySkipCountRef.current = 0;
+          }
         }
       })
       .catch((err) => {
         if (cancelled) return;
         setError(err instanceof Error ? err.message : "加载章节文本失败");
         setLoadingChapter(false);
+        shouldAutoPlayOnChapterLoadRef.current = false;
       });
 
     return () => {
@@ -218,7 +258,35 @@ export function TtsPlayerBar({
     ): Promise<string> => {
       const key = `${p}|${voice}|${speed.toFixed(2)}|${text}`;
       const existing = prefetchCacheRef.current.get(key);
-      if (existing) return existing;
+      if (existing) {
+        // Refresh insertion order for LRU behavior
+        prefetchCacheRef.current.delete(key);
+        prefetchCacheRef.current.set(key, existing);
+        return existing;
+      }
+
+      const evictIfNeeded = () => {
+        while (prefetchCacheRef.current.size >= MAX_PREFETCH_ENTRIES) {
+          const oldestKey = prefetchCacheRef.current.keys().next().value;
+          if (!oldestKey) break;
+          const oldUrl = objectUrlByKeyRef.current.get(oldestKey);
+          if (oldUrl && audioRef.current?.src === oldUrl) {
+            // Skip revoking currently playing URL; refresh it to end
+            const currentPromise = prefetchCacheRef.current.get(oldestKey)!;
+            prefetchCacheRef.current.delete(oldestKey);
+            prefetchCacheRef.current.set(oldestKey, currentPromise);
+            if (prefetchCacheRef.current.size === 1) break;
+            continue;
+          }
+          prefetchCacheRef.current.delete(oldestKey);
+          if (oldUrl) {
+            URL.revokeObjectURL(oldUrl);
+            objectUrlByKeyRef.current.delete(oldestKey);
+          }
+        }
+      };
+
+      evictIfNeeded();
 
       const promise = fetch("/api/tts/speak", {
         method: "POST",
@@ -237,11 +305,16 @@ export function TtsPlayerBar({
           }
           const blob = await res.blob();
           const url = URL.createObjectURL(blob);
-          objectUrlsRef.current.push(url);
+          objectUrlByKeyRef.current.set(key, url);
           return url;
         })
         .catch((err) => {
           prefetchCacheRef.current.delete(key);
+          const oldUrl = objectUrlByKeyRef.current.get(key);
+          if (oldUrl) {
+            URL.revokeObjectURL(oldUrl);
+            objectUrlByKeyRef.current.delete(key);
+          }
           throw err;
         });
 
@@ -258,9 +331,9 @@ export function TtsPlayerBar({
     } else if (sleepMode === "chapter") {
       stopPlayback();
       setSleepMode("off");
-    } else if (chapter.nextHref) {
+    } else if (chapter.nextHref && chapter.nextSpineIndex !== null) {
       shouldAutoPlayOnChapterLoadRef.current = true;
-      onAdvanceChapter(chapter.nextHref, chapter.spineIndex + 1);
+      onAdvanceChapter(chapter.nextHref, chapter.nextSpineIndex);
     } else {
       stopPlayback();
     }
@@ -420,8 +493,37 @@ export function TtsPlayerBar({
   function handleTogglePlay() {
     if (playing) {
       stopPlayback();
+    } else if (
+      chapter &&
+      chapter.chunks.length === 0 &&
+      chapter.nextHref &&
+      chapter.nextSpineIndex !== null
+    ) {
+      shouldAutoPlayOnChapterLoadRef.current = true;
+      emptySkipCountRef.current = 1;
+      onAdvanceChapter(chapter.nextHref, chapter.nextSpineIndex);
     } else {
       setPlaying(true);
+    }
+  }
+
+  function handleSkipBack() {
+    if (!chapter) return;
+    if (chunkIndex > 0) {
+      setChunkIndex((idx) => Math.max(0, idx - 1));
+    } else if (chapter.prevHref && chapter.prevSpineIndex !== null) {
+      if (playing) shouldAutoPlayOnChapterLoadRef.current = true;
+      onAdvanceChapter(chapter.prevHref, chapter.prevSpineIndex);
+    }
+  }
+
+  function handleSkipForward() {
+    if (!chapter) return;
+    if (chunkIndex + 1 < chapter.chunks.length) {
+      setChunkIndex((idx) => idx + 1);
+    } else if (chapter.nextHref && chapter.nextSpineIndex !== null) {
+      if (playing) shouldAutoPlayOnChapterLoadRef.current = true;
+      onAdvanceChapter(chapter.nextHref, chapter.nextSpineIndex);
     }
   }
 
@@ -442,6 +544,8 @@ export function TtsPlayerBar({
 
   const currentSentence = chapter?.chunks[chunkIndex] || "";
   const totalChunks = chapter?.chunks.length || 0;
+  const hasPrevChapter = Boolean(chapter?.prevHref && chapter.prevSpineIndex !== null);
+  const hasNextChapter = Boolean(chapter?.nextHref && chapter.nextSpineIndex !== null);
 
   return (
     <div className="fixed bottom-14 left-1/2 -translate-x-1/2 z-30 w-[96vw] max-w-2xl rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-ink)] shadow-2xl overflow-hidden">
@@ -535,7 +639,10 @@ export function TtsPlayerBar({
           </div>
         ) : (
           <p className="text-xs sm:text-sm leading-relaxed line-clamp-2 min-h-[1.5rem]">
-            {currentSentence || "本章暂无可朗读的文本内容"}
+            {currentSentence ||
+              (hasNextChapter
+                ? "本章为封面或空白页，点击播放自动跳至下一章"
+                : "本章暂无可朗读的文本内容")}
           </p>
         )}
       </div>
@@ -589,17 +696,17 @@ export function TtsPlayerBar({
         {/* Transport buttons */}
         <div className="flex items-center gap-1">
           <button
-            onClick={() => setChunkIndex((idx) => Math.max(0, idx - 1))}
-            disabled={chunkIndex <= 0}
+            onClick={handleSkipBack}
+            disabled={chunkIndex <= 0 && !hasPrevChapter}
             className="p-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-35 cursor-pointer"
-            title="上一句"
+            title={chunkIndex > 0 ? "上一句" : "上一章"}
           >
             <SkipBack className="w-4 h-4" />
           </button>
 
           <button
             onClick={handleTogglePlay}
-            disabled={loadingChapter || totalChunks === 0}
+            disabled={loadingChapter || (totalChunks === 0 && !hasNextChapter)}
             className="w-9 h-9 rounded-full bg-amber-700 hover:bg-amber-800 disabled:opacity-50 text-white flex items-center justify-center shadow-xs transition-colors cursor-pointer"
             title={playing ? "暂停" : "开始听书"}
           >
@@ -613,14 +720,14 @@ export function TtsPlayerBar({
           </button>
 
           <button
-            onClick={() =>
-              setChunkIndex((idx) =>
-                chapter ? Math.min(chapter.chunks.length - 1, idx + 1) : idx
-              )
-            }
-            disabled={!chapter || chunkIndex >= chapter.chunks.length - 1}
+            onClick={handleSkipForward}
+            disabled={!chapter || (chunkIndex >= chapter.chunks.length - 1 && !hasNextChapter)}
             className="p-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-35 cursor-pointer"
-            title="下一句"
+            title={
+              chapter && chunkIndex + 1 < chapter.chunks.length
+                ? "下一句"
+                : "下一章"
+            }
           >
             <SkipForward className="w-4 h-4" />
           </button>

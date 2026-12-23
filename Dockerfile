@@ -6,7 +6,7 @@ WORKDIR /app
 
 COPY package.json package-lock.json* ./
 RUN npm ci || npm install
-RUN npm rebuild better-sqlite3
+RUN npm rebuild better-sqlite3 --ignore-scripts=false && node -e "require('better-sqlite3')"
 
 COPY . .
 RUN npm run build

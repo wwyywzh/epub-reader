@@ -8,9 +8,11 @@ import {
   verifyPassword,
 } from "@/lib/auth";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   const authRequired = isAuthRequired();
-  const authenticated = await isRequestAuthenticated();
+  const authenticated = await isRequestAuthenticated(
+    req.headers.get("authorization")
+  );
   return NextResponse.json({ authRequired, authenticated });
 }
 

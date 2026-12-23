@@ -10,10 +10,10 @@ import {
 export const runtime = "nodejs";
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const denied = await requireAuth();
+  const denied = await requireAuth(req);
   if (denied) return denied;
 
   const { id } = await context.params;
@@ -25,7 +25,7 @@ export async function POST(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const denied = await requireAuth();
+  const denied = await requireAuth(req);
   if (denied) return denied;
 
   const { id } = await context.params;
@@ -48,15 +48,19 @@ export async function POST(
   return NextResponse.json({ bookmark }, { status: 201 });
 }
 
-export async function DELETE(req: NextRequest) {
-  const denied = await requireAuth();
+export async function DELETE(
+  req: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  const denied = await requireAuth(req);
   if (denied) return denied;
 
+  const { id } = await context.params;
   const bookmarkId = req.nextUrl.searchParams.get("bookmarkId");
   if (!bookmarkId) {
     return NextResponse.json({ error: "缺少 bookmarkId" }, { status: 400 });
   }
-  const ok = deleteBookmark(bookmarkId);
+  const ok = deleteBookmark(bookmarkId, id);
   if (!ok) {
     return NextResponse.json({ error: "书签不存在" }, { status: 404 });
   }

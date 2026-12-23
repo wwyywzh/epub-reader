@@ -213,6 +213,27 @@ export function AppearancePanel({
             className="w-full accent-amber-600"
           />
         </div>
+
+        {/* Horizontal Margin */}
+        <div className="hidden sm:block">
+          <div className="flex items-center justify-between text-xs mb-1.5">
+            <span className="text-[var(--text-muted)]">页边距</span>
+            <span className="font-medium tabular-nums">
+              {settings.marginHorizontal}px
+            </span>
+          </div>
+          <input
+            type="range"
+            min={16}
+            max={80}
+            step={4}
+            value={settings.marginHorizontal}
+            onChange={(e) =>
+              onChange({ marginHorizontal: Number(e.target.value) })
+            }
+            className="w-full accent-amber-600"
+          />
+        </div>
       </div>
     </div>
   );

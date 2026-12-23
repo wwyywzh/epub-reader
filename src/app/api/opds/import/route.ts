@@ -10,7 +10,7 @@ import {
   insertBook,
 } from "@/lib/db";
 import { parseEpubMetadata } from "@/lib/epub-parser";
-import { buildBasicAuthHeaders } from "@/lib/opds";
+import { assertHttpUrl, buildScopedOpdsHeaders } from "@/lib/opds";
 
 export const runtime = "nodejs";
 
@@ -32,8 +32,17 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "缺少 EPUB 下载链接" }, { status: 400 });
   }
 
+  try {
+    assertHttpUrl(url);
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "无效地址" },
+      { status: 400 }
+    );
+  }
+
   const source = sourceId ? getOpdsSourceById(sourceId) : null;
-  const headers = buildBasicAuthHeaders(source?.username, source?.password);
+  const headers = buildScopedOpdsHeaders(url, source);
 
   try {
     const upstream = await fetch(url, {

@@ -8,6 +8,7 @@ import {
   Send,
   Settings,
   Sparkles,
+  Square,
   Trash2,
   X,
 } from "lucide-react";
@@ -50,6 +51,14 @@ export function AiDrawer({
   const [error, setError] = useState("");
 
   const scrollRef = useRef<HTMLDivElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+      abortRef.current = null;
+    };
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -69,6 +78,12 @@ export function AiDrawer({
     }
   }, [messages, streaming]);
 
+  function handleStopStream() {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setStreaming(false);
+  }
+
   async function runAiRequest(params: {
     mode:
       | "chat"
@@ -85,17 +100,21 @@ export function AiDrawer({
     setError("");
     setStreaming(true);
 
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     const userBubbleText =
       params.displayLabel ||
       params.question ||
       (params.mode === "chapter_summary"
-        ? `总结本章：${chapterTitle || `第 ${spineIndex + 1} 节`}`
+        ? `总结本章${chapterTitle ? `：${chapterTitle}` : ""}`
         : params.mode === "recap"
         ? "前情提要（防剧透）"
         : params.selectedText || "");
 
     const tempUserId = `u-${Date.now()}`;
     const tempBotId = `a-${Date.now() + 1}`;
+    let receivedAnyDelta = false;
 
     setMessages((prev) => [
       ...prev,
@@ -122,6 +141,7 @@ export function AiDrawer({
       const res = await fetch("/api/ai/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
         body: JSON.stringify({
           bookId,
           mode: params.mode,
@@ -159,6 +179,7 @@ export function AiDrawer({
             if (parsed.error) {
               setError(parsed.error);
             } else if (typeof parsed.delta === "string") {
+              if (parsed.delta.length > 0) receivedAnyDelta = true;
               setMessages((prev) =>
                 prev.map((m) =>
                   m.id === tempBotId
@@ -173,10 +194,29 @@ export function AiDrawer({
         }
       }
     } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        if (!receivedAnyDelta) {
+          setMessages((prev) =>
+            prev.filter((m) => m.id !== tempBotId && m.id !== tempUserId)
+          );
+        }
+        return;
+      }
       const msg = err instanceof Error ? err.message : "AI 请求失败";
       setError(msg);
-      setMessages((prev) => prev.filter((m) => m.id !== tempBotId));
+      if (!receivedAnyDelta) {
+        setMessages((prev) =>
+          prev.filter((m) => m.id !== tempBotId && m.id !== tempUserId)
+        );
+        if (params.mode === "chat") {
+          setInput(params.question || "");
+          if (params.selectedText) setQuoteText(params.selectedText);
+        }
+      }
     } finally {
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+      }
       setStreaming(false);
     }
   }
@@ -386,18 +426,26 @@ export function AiDrawer({
               placeholder="针对当前章节提问…"
               className="flex-1 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-transparent text-sm focus:outline-none focus:ring-2 focus:ring-amber-600/40 resize-none max-h-28"
             />
-            <button
-              type="submit"
-              disabled={streaming || !input.trim()}
-              className="p-2.5 rounded-xl bg-amber-700 hover:bg-amber-800 disabled:opacity-50 text-white transition-colors cursor-pointer shrink-0"
-              aria-label="发送"
-            >
-              {streaming ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
+            {streaming ? (
+              <button
+                type="button"
+                onClick={handleStopStream}
+                className="p-2.5 rounded-xl bg-stone-700 hover:bg-stone-800 text-white transition-colors cursor-pointer shrink-0"
+                aria-label="停止生成"
+                title="停止生成"
+              >
+                <Square className="w-4 h-4 fill-current" />
+              </button>
+            ) : (
+              <button
+                type="submit"
+                disabled={!input.trim()}
+                className="p-2.5 rounded-xl bg-amber-700 hover:bg-amber-800 disabled:opacity-50 text-white transition-colors cursor-pointer shrink-0"
+                aria-label="发送"
+              >
                 <Send className="w-4 h-4" />
-              )}
-            </button>
+              </button>
+            )}
           </div>
         </form>
       </aside>

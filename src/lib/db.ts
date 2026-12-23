@@ -316,9 +316,11 @@ export function createBookmark(input: {
   };
 }
 
-export function deleteBookmark(id: string): boolean {
+export function deleteBookmark(id: string, bookId: string): boolean {
   const db = getDb();
-  const res = db.prepare(`DELETE FROM bookmarks WHERE id = ?`).run(id);
+  const res = db
+    .prepare(`DELETE FROM bookmarks WHERE id = ? AND book_id = ?`)
+    .run(id, bookId);
   return res.changes > 0;
 }
 
@@ -342,11 +344,29 @@ export function createHighlight(input: {
   chapter_title?: string;
 }): Highlight {
   const db = getDb();
-  const id = crypto.randomUUID();
   const now = Date.now();
   const color = input.color ?? "yellow";
   const note = input.note ?? "";
   const chapterTitle = input.chapter_title ?? "";
+
+  const existing = db
+    .prepare(`SELECT * FROM highlights WHERE book_id = ? AND cfi_range = ?`)
+    .get(input.book_id, input.cfi_range) as Highlight | undefined;
+
+  if (existing) {
+    const nextNote = note.length > 0 ? note : existing.note;
+    db.prepare(
+      `UPDATE highlights SET color = ?, note = ?, updated_at = ? WHERE id = ? AND book_id = ?`
+    ).run(color, nextNote, now, existing.id, input.book_id);
+    return {
+      ...existing,
+      color,
+      note: nextNote,
+      updated_at: now,
+    };
+  }
+
+  const id = crypto.randomUUID();
   db.prepare(
     `
     INSERT INTO highlights (id, book_id, cfi_range, text, note, color, chapter_title, created_at, updated_at)
@@ -378,12 +398,13 @@ export function createHighlight(input: {
 
 export function updateHighlight(
   id: string,
+  bookId: string,
   patch: { note?: string; color?: HighlightColor }
 ): Highlight | null {
   const db = getDb();
   const existing = db
-    .prepare(`SELECT * FROM highlights WHERE id = ?`)
-    .get(id) as Highlight | undefined;
+    .prepare(`SELECT * FROM highlights WHERE id = ? AND book_id = ?`)
+    .get(id, bookId) as Highlight | undefined;
   if (!existing) return null;
 
   const nextNote = patch.note !== undefined ? patch.note : existing.note;
@@ -391,8 +412,8 @@ export function updateHighlight(
   const now = Date.now();
 
   db.prepare(
-    `UPDATE highlights SET note = ?, color = ?, updated_at = ? WHERE id = ?`
-  ).run(nextNote, nextColor, now, id);
+    `UPDATE highlights SET note = ?, color = ?, updated_at = ? WHERE id = ? AND book_id = ?`
+  ).run(nextNote, nextColor, now, id, bookId);
 
   return {
     ...existing,
@@ -402,9 +423,11 @@ export function updateHighlight(
   };
 }
 
-export function deleteHighlight(id: string): boolean {
+export function deleteHighlight(id: string, bookId: string): boolean {
   const db = getDb();
-  const res = db.prepare(`DELETE FROM highlights WHERE id = ?`).run(id);
+  const res = db
+    .prepare(`DELETE FROM highlights WHERE id = ? AND book_id = ?`)
+    .run(id, bookId);
   return res.changes > 0;
 }
 

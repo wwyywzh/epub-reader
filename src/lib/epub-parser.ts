@@ -28,10 +28,49 @@ function extractTextValue(val: unknown): string {
   return "";
 }
 
+function safeDecodeURIComponent(s: string): string {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+}
+
 function resolveZipPath(baseDir: string, href: string): string {
-  const cleanHref = decodeURIComponent(href.split("#")[0]);
-  if (!baseDir || baseDir === ".") return cleanHref.replace(/^\/+/, "");
-  return path.posix.normalize(path.posix.join(baseDir, cleanHref));
+  const cleanHref = safeDecodeURIComponent(href.split("#")[0].split("?")[0]);
+  if (cleanHref.startsWith("/")) {
+    return path.posix.normalize(cleanHref.replace(/^\/+/, "")).replace(/^(\.\/|\/)+/, "");
+  }
+  const joined =
+    !baseDir || baseDir === "."
+      ? path.posix.normalize(cleanHref)
+      : path.posix.normalize(path.posix.join(baseDir, cleanHref));
+  return joined.replace(/^(\.\/|\/)+/, "");
+}
+
+function getZipFile(zip: JSZip, targetPath: string): JSZip.JSZipObject | null {
+  const normalized = targetPath.replace(/^(\.\/|\/)+/, "");
+  const exact = zip.file(normalized);
+  if (exact && !exact.dir) return exact;
+
+  const encoded = encodeURI(normalized);
+  const byEncoded = zip.file(encoded);
+  if (byEncoded && !byEncoded.dir) return byEncoded;
+
+  const lowerTarget = normalized.toLowerCase();
+  for (const [key, entry] of Object.entries(zip.files)) {
+    if (!entry.dir && key.replace(/^(\.\/|\/)+/, "").toLowerCase() === lowerTarget) {
+      return entry;
+    }
+  }
+  return null;
+}
+
+function decodeNumericEntity(cp: number): string {
+  if (cp > 0 && cp <= 0x10ffff && (cp < 0xd800 || cp > 0xdfff)) {
+    return String.fromCodePoint(cp);
+  }
+  return "";
 }
 
 function stripHtmlToText(html: string): string {
@@ -42,12 +81,22 @@ function stripHtmlToText(html: string): string {
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<[^>]+>/g, " ")
     .replace(/&nbsp;/gi, " ")
+    .replace(/&ldquo;/gi, "\u201c")
+    .replace(/&rdquo;/gi, "\u201d")
+    .replace(/&lsquo;/gi, "\u2018")
+    .replace(/&rsquo;/gi, "\u2019")
+    .replace(/&mdash;/gi, "\u2014")
+    .replace(/&ndash;/gi, "\u2013")
+    .replace(/&hellip;/gi, "\u2026")
     .replace(/&amp;/gi, "&")
     .replace(/&lt;/gi, "<")
     .replace(/&gt;/gi, ">")
     .replace(/&quot;/gi, '"')
     .replace(/&#39;|&apos;/gi, "'")
-    .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) =>
+      decodeNumericEntity(parseInt(hex, 16))
+    )
+    .replace(/&#(\d+);/g, (_, code) => decodeNumericEntity(parseInt(code, 10)))
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .replace(/[ \t]{2,}/g, " ")
@@ -64,7 +113,7 @@ export interface ParsedEpubMeta {
 }
 
 async function loadOpf(zip: JSZip) {
-  const containerFile = zip.file("META-INF/container.xml");
+  const containerFile = getZipFile(zip, "META-INF/container.xml");
   if (!containerFile) {
     throw new Error("无效的 EPUB 文件：缺少 META-INF/container.xml");
   }
@@ -76,7 +125,7 @@ async function loadOpf(zip: JSZip) {
     throw new Error("无效的 EPUB 文件：无法定位 OPF 清单");
   }
 
-  const opfFile = zip.file(opfPath);
+  const opfFile = getZipFile(zip, opfPath);
   if (!opfFile) {
     throw new Error(`无效的 EPUB 文件：缺少 ${opfPath}`);
   }
@@ -132,7 +181,7 @@ export async function parseEpubMetadata(
 
   if (coverItem?.["@_href"]) {
     const coverZipPath = resolveZipPath(opfDir, coverItem["@_href"]);
-    const file = zip.file(coverZipPath);
+    const file = getZipFile(zip, coverZipPath);
     if (file) {
       coverBuffer = await file.async("nodebuffer");
       const mediaType = String(coverItem["@_media-type"] || "");
@@ -168,13 +217,17 @@ async function buildTocTitleMap(
   );
   if (navItem?.["@_href"]) {
     const navPath = resolveZipPath(opfDir, navItem["@_href"]);
-    const navFile = zip.file(navPath);
+    const navFile = getZipFile(zip, navPath);
     if (navFile) {
       const navHtml = await navFile.async("string");
       const navDir = path.posix.dirname(navPath);
+      const tocNavMatch = navHtml.match(
+        /<nav\b[^>]*\btype=["'][^"']*\btoc\b[^"']*["'][^>]*>([\s\S]*?)<\/nav>/i
+      );
+      const navSection = tocNavMatch ? tocNavMatch[1] : navHtml;
       const linkRegex = /<a[^>]+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
       let m: RegExpExecArray | null;
-      while ((m = linkRegex.exec(navHtml)) !== null) {
+      while ((m = linkRegex.exec(navSection)) !== null) {
         const target = resolveZipPath(navDir, m[1]);
         const label = stripHtmlToText(m[2]);
         if (label && !map.has(target)) {
@@ -191,7 +244,7 @@ async function buildTocTitleMap(
   );
   if (ncxItem?.["@_href"]) {
     const ncxPath = resolveZipPath(opfDir, ncxItem["@_href"]);
-    const ncxFile = zip.file(ncxPath);
+    const ncxFile = getZipFile(zip, ncxPath);
     if (ncxFile) {
       const ncxXml = await ncxFile.async("string");
       const ncx = xmlParser.parse(ncxXml);
@@ -246,7 +299,7 @@ export async function extractEpubChapters(
     if (!item?.["@_href"]) continue;
 
     const fullPath = resolveZipPath(opfDir, item["@_href"]);
-    const file = zip.file(fullPath);
+    const file = getZipFile(zip, fullPath);
     if (!file) continue;
 
     const html = await file.async("string");

@@ -11,7 +11,7 @@ export async function GET(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const denied = await requireAuth();
+  const denied = await requireAuth(req);
   if (denied) return denied;
 
   const { id } = await context.params;

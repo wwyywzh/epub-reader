@@ -29,7 +29,7 @@ function truncateText(text: string, maxChars: number): string {
 }
 
 export async function POST(req: NextRequest) {
-  const denied = await requireAuth();
+  const denied = await requireAuth(req);
   if (denied) return denied;
 
   const body = await req.json().catch(() => null);
@@ -64,12 +64,32 @@ export async function POST(req: NextRequest) {
       : 0;
   const forceRefresh = Boolean(body.forceRefresh);
 
+  if (
+    (mode === "explain" || mode === "translate" || mode === "simplify") &&
+    !selectedText
+  ) {
+    return NextResponse.json({ error: "请先选中需要处理的文本" }, { status: 400 });
+  }
+
   // Check summary cache for chapter_summary
   const summaryCacheKey =
     mode === "chapter_summary" ? `${book.id}:ch:${spineIndex}` : null;
   if (summaryCacheKey && !forceRefresh) {
     const cached = getCachedAiSummary(summaryCacheKey);
     if (cached) {
+      const displayLabel = `总结本章${chapterTitle ? `：${chapterTitle}` : ""}`;
+      insertAiMessage({
+        book_id: book.id,
+        role: "user",
+        content: displayLabel,
+        chapter_title: chapterTitle || null,
+      });
+      insertAiMessage({
+        book_id: book.id,
+        role: "assistant",
+        content: cached,
+        chapter_title: chapterTitle || null,
+      });
       const encoder = new TextEncoder();
       const stream = new ReadableStream({
         start(controller) {
@@ -175,14 +195,8 @@ export async function POST(req: NextRequest) {
     promptForModel = parts.join("\n\n");
   }
 
-  // Persist user message in SQLite
-  insertAiMessage({
-    book_id: book.id,
-    role: "user",
-    content: userDisplayPrompt,
-    context_text: selectedText || null,
-    chapter_title: chapterTitle || null,
-  });
+  // Read prior chat history BEFORE inserting the current user message
+  const prior = mode === "chat" ? listAiMessages(book.id, 8) : [];
 
   // Build OpenAI messages array
   const messages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
@@ -191,15 +205,8 @@ export async function POST(req: NextRequest) {
       content: ai.systemPrompt,
     },
   ];
-
-  // Include recent chat history in chat mode for multi-turn conversation
-  if (mode === "chat") {
-    const history = listAiMessages(book.id, 12);
-    // Exclude the message we just inserted (the last one)
-    const prior = history.slice(0, -1).slice(-8);
-    for (const msg of prior) {
-      messages.push({ role: msg.role, content: msg.content });
-    }
+  for (const msg of prior) {
+    messages.push({ role: msg.role, content: msg.content });
   }
   messages.push({ role: "user", content: promptForModel });
 
@@ -237,6 +244,15 @@ export async function POST(req: NextRequest) {
       { status: 502 }
     );
   }
+
+  // Persist user message only after upstream stream is established
+  insertAiMessage({
+    book_id: book.id,
+    role: "user",
+    content: userDisplayPrompt,
+    context_text: selectedText || null,
+    chapter_title: chapterTitle || null,
+  });
 
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();

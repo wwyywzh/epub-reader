@@ -8,8 +8,8 @@ import { parseEpubMetadata } from "@/lib/epub-parser";
 
 export const runtime = "nodejs";
 
-export async function GET() {
-  const denied = await requireAuth();
+export async function GET(req: NextRequest) {
+  const denied = await requireAuth(req);
   if (denied) return denied;
 
   const books = listBooks();
@@ -17,7 +17,7 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
-  const denied = await requireAuth();
+  const denied = await requireAuth(req);
   if (denied) return denied;
 
   try {

@@ -86,12 +86,35 @@ export function NavigationDrawer({
     }
   }
 
+  function normalizeHref(href: string): string {
+    const raw = href.split("#")[0].split("?")[0];
+    let decoded = raw;
+    try {
+      decoded = decodeURIComponent(raw);
+    } catch {
+      // keep raw
+    }
+    const parts: string[] = [];
+    for (const seg of decoded.split("/")) {
+      if (!seg || seg === ".") continue;
+      if (seg === "..") parts.pop();
+      else parts.push(seg);
+    }
+    return parts.join("/");
+  }
+
+  function hrefsMatch(current: string, item: string): boolean {
+    const a = normalizeHref(current);
+    const b = normalizeHref(item);
+    if (!a || !b) return false;
+    return a === b || a.endsWith(`/${b}`) || b.endsWith(`/${a}`);
+  }
+
   function renderTocItems(items: TocEntry[], depth = 0) {
     return items.map((item, idx) => {
-      const isActive =
-        currentHref &&
-        item.href &&
-        currentHref.split("#")[0].endsWith(item.href.split("#")[0]);
+      const isActive = Boolean(
+        currentHref && item.href && hrefsMatch(currentHref, item.href)
+      );
       return (
         <div key={`${item.id || item.href}-${idx}`}>
           <button

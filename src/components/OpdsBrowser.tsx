@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -91,12 +91,21 @@ export function OpdsBrowser() {
     fetchSources();
   }, [fetchSources]);
 
+  const browseSeqRef = useRef(0);
+  const feedUrlRef = useRef("");
+
+  useEffect(() => {
+    feedUrlRef.current = feed?.url || "";
+  }, [feed?.url]);
+
   const browseFeed = useCallback(
     async (
       source: OpdsSourcePublic,
       targetUrl: string,
       opts?: { pushHistory?: boolean; searchUrl?: string; query?: string }
     ) => {
+      const seq = ++browseSeqRef.current;
+      const prevUrl = feedUrlRef.current;
       setLoadingFeed(true);
       setFeedError("");
       setImportError("");
@@ -112,20 +121,25 @@ export function OpdsBrowser() {
           }),
         });
         const data = await res.json();
+        if (seq !== browseSeqRef.current) return;
         if (!res.ok) {
           throw new Error(data.error || "加载 OPDS 书库失败");
         }
-        if (opts?.pushHistory && feed?.url) {
-          setHistory((prev) => [...prev, feed.url]);
+        if (opts?.pushHistory && prevUrl) {
+          setHistory((prev) => [...prev, prevUrl]);
         }
+        feedUrlRef.current = data.feed?.url || targetUrl;
         setFeed(data.feed);
       } catch (err) {
+        if (seq !== browseSeqRef.current) return;
         setFeedError(err instanceof Error ? err.message : "无法访问该 OPDS 书源");
       } finally {
-        setLoadingFeed(false);
+        if (seq === browseSeqRef.current) {
+          setLoadingFeed(false);
+        }
       }
     },
-    [feed?.url]
+    []
   );
 
   function handleSelectSource(src: OpdsSourcePublic) {
@@ -239,10 +253,32 @@ export function OpdsBrowser() {
 
   function handleCopyFeedUrl() {
     if (!localFeedUrl) return;
-    navigator.clipboard?.writeText(localFeedUrl).then(() => {
+    const markCopied = () => {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
-    });
+    };
+    const fallbackCopy = () => {
+      try {
+        const textarea = document.createElement("textarea");
+        textarea.value = localFeedUrl;
+        textarea.setAttribute("readonly", "");
+        textarea.style.position = "fixed";
+        textarea.style.top = "-9999px";
+        textarea.style.left = "-9999px";
+        document.body.appendChild(textarea);
+        textarea.select();
+        const ok = document.execCommand("copy");
+        document.body.removeChild(textarea);
+        if (ok) markCopied();
+      } catch {
+        // ignore copy failures
+      }
+    };
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(localFeedUrl).then(markCopied).catch(fallbackCopy);
+    } else {
+      fallbackCopy();
+    }
   }
 
   if (authLocked) {

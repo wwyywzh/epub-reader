@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/api-guard";
 import { getOpdsSourceById } from "@/lib/db";
-import { fetchAndParseOpdsFeed, resolveOpdsSearchUrl } from "@/lib/opds";
+import {
+  assertHttpUrl,
+  fetchAndParseOpdsFeed,
+  resolveOpdsSearchUrl,
+} from "@/lib/opds";
 
 export const runtime = "nodejs";
 
@@ -23,16 +27,25 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "缺少目标 OPDS 地址" }, { status: 400 });
   }
 
-  const auth = source
-    ? { username: source.username, password: source.password }
-    : undefined;
+  try {
+    if (searchQuery && searchHref) {
+      assertHttpUrl(searchHref);
+    } else {
+      assertHttpUrl(targetUrl);
+    }
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "无效地址" },
+      { status: 400 }
+    );
+  }
 
   try {
     if (searchQuery && searchHref) {
-      targetUrl = await resolveOpdsSearchUrl(searchHref, searchQuery, auth);
+      targetUrl = await resolveOpdsSearchUrl(searchHref, searchQuery, source);
     }
 
-    const feed = await fetchAndParseOpdsFeed(targetUrl, auth);
+    const feed = await fetchAndParseOpdsFeed(targetUrl, source);
     return NextResponse.json({ feed });
   } catch (err) {
     const message = err instanceof Error ? err.message : "加载 OPDS 目录失败";

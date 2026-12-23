@@ -101,18 +101,22 @@ export async function GET(
     return NextResponse.json({ error: "未能提取书籍章节内容" }, { status: 404 });
   }
 
-  const clampedIdx = Math.min(spineIndex, chapters.length - 1);
-  const current = chapters[clampedIdx];
+  let pos = chapters.findIndex((c) => c.index === spineIndex);
+  if (pos === -1) pos = chapters.findIndex((c) => c.index > spineIndex);
+  if (pos === -1) pos = chapters.length - 1;
+  const current = chapters[pos];
   const chunks = splitIntoTtsChunks(current.text);
 
   return NextResponse.json({
-    spineIndex: clampedIdx,
+    spineIndex: current.index,
     totalChapters: chapters.length,
     title: current.title,
     href: current.href,
-    prevHref: clampedIdx > 0 ? chapters[clampedIdx - 1].href : null,
-    nextHref:
-      clampedIdx < chapters.length - 1 ? chapters[clampedIdx + 1].href : null,
+    prevHref: pos > 0 ? chapters[pos - 1].href : null,
+    prevSpineIndex: pos > 0 ? chapters[pos - 1].index : null,
+    nextHref: pos < chapters.length - 1 ? chapters[pos + 1].href : null,
+    nextSpineIndex:
+      pos < chapters.length - 1 ? chapters[pos + 1].index : null,
     chunks,
   });
 }

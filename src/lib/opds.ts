@@ -43,6 +43,19 @@ export function resolveOpdsUrl(baseUrl: string, href: string): string {
   }
 }
 
+export function assertHttpUrl(rawUrl: string): URL {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new Error("仅支持有效的 http:// 或 https:// 地址");
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("仅支持有效的 http:// 或 https:// 地址");
+  }
+  return parsed;
+}
+
 export function buildBasicAuthHeaders(
   username?: string,
   password?: string
@@ -59,6 +72,24 @@ export function buildBasicAuthHeaders(
     headers.Authorization = `Basic ${token}`;
   }
   return headers;
+}
+
+export function buildScopedOpdsHeaders(
+  targetUrl: string,
+  source?: { url: string; username?: string; password?: string } | null
+): Record<string, string> {
+  const target = assertHttpUrl(targetUrl);
+  if (source && (source.username || source.password)) {
+    try {
+      const sourceOrigin = new URL(source.url).origin;
+      if (sourceOrigin === target.origin) {
+        return buildBasicAuthHeaders(source.username, source.password);
+      }
+    } catch {
+      // Do not attach Basic Auth if source URL cannot be parsed
+    }
+  }
+  return buildBasicAuthHeaders();
 }
 
 // ─── OPDS 2.0 (JSON) Parser ─────────────────────────────────────────
@@ -305,9 +336,10 @@ function parseOpds1Xml(xmlText: string, baseUrl: string): OpdsFeed {
 
 export async function fetchAndParseOpdsFeed(
   url: string,
-  auth?: { username?: string; password?: string }
+  source?: { url: string; username?: string; password?: string } | null
 ): Promise<OpdsFeed> {
-  const headers = buildBasicAuthHeaders(auth?.username, auth?.password);
+  assertHttpUrl(url);
+  const headers = buildScopedOpdsHeaders(url, source);
   const res = await fetch(url, {
     headers,
     redirect: "follow",
@@ -340,16 +372,19 @@ export async function fetchAndParseOpdsFeed(
 export async function resolveOpdsSearchUrl(
   searchHref: string,
   query: string,
-  auth?: { username?: string; password?: string }
+  source?: { url: string; username?: string; password?: string } | null
 ): Promise<string> {
+  assertHttpUrl(searchHref);
   const encoded = encodeURIComponent(query.trim());
 
   if (searchHref.includes("{searchTerms}")) {
-    return searchHref.replace(/\{searchTerms\??\}/g, encoded);
+    const concrete = searchHref.replace(/\{searchTerms\??\}/g, encoded);
+    assertHttpUrl(concrete);
+    return concrete;
   }
 
   // Fetch OpenSearchDescription XML
-  const headers = buildBasicAuthHeaders(auth?.username, auth?.password);
+  const headers = buildScopedOpdsHeaders(searchHref, source);
   const res = await fetch(searchHref, {
     headers,
     redirect: "follow",
@@ -373,7 +408,9 @@ export async function resolveOpdsSearchUrl(
   }
 
   const resolved = resolveOpdsUrl(res.url || searchHref, template);
-  return resolved.replace(/\{searchTerms\??\}/g, encoded);
+  const concrete = resolved.replace(/\{searchTerms\??\}/g, encoded);
+  assertHttpUrl(concrete);
+  return concrete;
 }
 
 // ─── Local Library OPDS 1.2 Atom XML Generator ──────────────────────

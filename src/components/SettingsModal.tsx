@@ -56,6 +56,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
   const [apiKey, setApiKey] = useState("");
   const [apiKeyPreview, setApiKeyPreview] = useState("");
   const [hasApiKey, setHasApiKey] = useState(false);
+  const [clearApiKey, setClearApiKey] = useState(false);
   const [model, setModel] = useState("");
   const [systemPrompt, setSystemPrompt] = useState("");
 
@@ -67,6 +68,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
   const [ttsOpenaiBaseUrl, setTtsOpenaiBaseUrl] = useState("");
   const [ttsOpenaiApiKey, setTtsOpenaiApiKey] = useState("");
   const [hasTtsApiKey, setHasTtsApiKey] = useState(false);
+  const [clearTtsApiKey, setClearTtsApiKey] = useState(false);
   const [ttsApiKeyPreview, setTtsApiKeyPreview] = useState("");
   const [ttsOpenaiModel, setTtsOpenaiModel] = useState(
     DEFAULT_TTS_SETTINGS.openaiModel
@@ -92,7 +94,9 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
     setLoading(true);
     setStatusMsg(null);
     setApiKey("");
+    setClearApiKey(false);
     setTtsOpenaiApiKey("");
+    setClearTtsApiKey(false);
     setNewPassword("");
     setClearPassword(false);
 
@@ -142,7 +146,11 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
           baseUrl,
           model,
           systemPrompt,
-          ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
+          ...(clearApiKey
+            ? { clearApiKey: true }
+            : apiKey.trim()
+            ? { apiKey: apiKey.trim() }
+            : {}),
         },
         tts: {
           provider: ttsProvider,
@@ -151,7 +159,9 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
           openaiModel: ttsOpenaiModel,
           openaiVoice: ttsOpenaiVoice,
           rate: ttsRate,
-          ...(ttsOpenaiApiKey.trim()
+          ...(clearTtsApiKey
+            ? { clearOpenaiApiKey: true }
+            : ttsOpenaiApiKey.trim()
             ? { openaiApiKey: ttsOpenaiApiKey.trim() }
             : {}),
         },
@@ -184,7 +194,9 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
       }
       setHasPassword(Boolean(data.hasPassword));
       setApiKey("");
+      setClearApiKey(false);
       setTtsOpenaiApiKey("");
+      setClearTtsApiKey(false);
       setNewPassword("");
       setClearPassword(false);
       setStatusMsg({ type: "ok", text: "设置已保存到本地 SQLite" });
@@ -291,7 +303,10 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                   <input
                     type="password"
                     value={apiKey}
-                    onChange={(e) => setApiKey(e.target.value)}
+                    onChange={(e) => {
+                      setApiKey(e.target.value);
+                      setClearApiKey(false);
+                    }}
                     placeholder={
                       hasApiKey
                         ? "留空保持原 Key 不变"
@@ -299,6 +314,17 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                     }
                     className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-transparent text-sm focus:outline-none focus:ring-2 focus:ring-amber-600/40"
                   />
+                  {hasApiKey && (
+                    <label className="mt-1 inline-flex items-center gap-1.5 text-[11px] text-[var(--text-muted)] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={clearApiKey}
+                        onChange={(e) => setClearApiKey(e.target.checked)}
+                        className="rounded"
+                      />
+                      清除已保存的 API Key
+                    </label>
+                  )}
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-[var(--text-muted)] mb-1">
@@ -408,10 +434,24 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                       <input
                         type="password"
                         value={ttsOpenaiApiKey}
-                        onChange={(e) => setTtsOpenaiApiKey(e.target.value)}
+                        onChange={(e) => {
+                          setTtsOpenaiApiKey(e.target.value);
+                          setClearTtsApiKey(false);
+                        }}
                         placeholder="留空复用 AI Key"
                         className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-transparent text-sm focus:outline-none focus:ring-2 focus:ring-amber-600/40"
                       />
+                      {hasTtsApiKey && (
+                        <label className="mt-1 inline-flex items-center gap-1.5 text-[11px] text-[var(--text-muted)] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={clearTtsApiKey}
+                            onChange={(e) => setClearTtsApiKey(e.target.checked)}
+                            className="rounded"
+                          />
+                          清除 TTS Key
+                        </label>
+                      )}
                     </div>
                     <div>
                       <label className="block text-xs font-medium text-[var(--text-muted)] mb-1">
