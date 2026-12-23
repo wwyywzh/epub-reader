@@ -8,6 +8,7 @@ import {
   List,
   Loader2,
   Plus,
+  Rss,
   Search,
   Settings,
   Trash2,
@@ -270,6 +271,15 @@ export function Bookshelf() {
                 <List className="w-4 h-4" />
               </button>
             </div>
+
+            <Link
+              href="/opds"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] hover:bg-black/5 dark:hover:bg-white/10 text-xs sm:text-sm font-medium transition-colors"
+              title="OPDS 书库集成"
+            >
+              <Rss className="w-4 h-4 text-amber-600" />
+              <span className="hidden sm:inline">OPDS</span>
+            </Link>
 
             <button
               onClick={() => setSettingsOpen(true)}

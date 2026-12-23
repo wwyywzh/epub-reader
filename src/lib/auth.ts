@@ -32,9 +32,26 @@ export function verifyPassword(input: string): boolean {
   return crypto.timingSafeEqual(a, b);
 }
 
-export async function isRequestAuthenticated(): Promise<boolean> {
+export async function isRequestAuthenticated(
+  authHeader?: string | null
+): Promise<boolean> {
   const password = getActivePassword();
   if (!password) return true;
+
+  // Support HTTP Basic Auth for external OPDS reader apps
+  if (authHeader && authHeader.startsWith("Basic ")) {
+    try {
+      const decoded = Buffer.from(authHeader.slice(6).trim(), "base64").toString(
+        "utf8"
+      );
+      const colonIdx = decoded.indexOf(":");
+      const providedPwd = colonIdx >= 0 ? decoded.slice(colonIdx + 1) : decoded;
+      if (verifyPassword(providedPwd)) return true;
+    } catch {
+      // fall through to cookie check
+    }
+  }
+
   const cookieStore = await cookies();
   const token = cookieStore.get(AUTH_COOKIE_NAME)?.value;
   if (!token) return false;

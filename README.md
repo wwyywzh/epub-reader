@@ -15,6 +15,9 @@
   - 划词即用：**解释**、**翻译**、**提炼**、**引用提问**。
   - 侧边栏伴读：**总结本章**（结果自动缓存至 SQLite）、**防剧透前情提要**（仅基于已读章节）、多轮章节问答。
   - 网页设置页可视化配置 `Base URL` / `API Key` / `Model`，兼容 OpenAI、DeepSeek、OpenRouter 及本地 **Ollama / LM Studio**，支持一键测试连通性。
+- **OPDS 双向集成**：
+  - **OPDS 客户端（`/opds`）**：支持添加多个 OPDS 1.2 (Atom XML) / OPDS 2.0 (JSON) 书源（如 Calibre-Web、Komga、Standard Ebooks、Project Gutenberg，支持 Basic Auth），站内浏览目录、搜索并一键导入 EPUB 到本地书架。
+  - **OPDS 服务端（`/api/opds`）**：将本地书库发布为标准 OPDS 1.2 Atom Feed（含 OpenSearch 搜索与 Basic Auth），可直接被 KOReader、静读天下（Moon+ Reader）等客户端订阅下载。
 - **零外部依赖**：数据全部存储在 `./data` 目录（`reader.db` + `books/` + `covers/`），方便备份与迁移；支持可选访问密码保护。
 
 ## 快速启动

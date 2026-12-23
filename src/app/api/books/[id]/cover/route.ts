@@ -15,10 +15,10 @@ const MIME_MAP: Record<string, string> = {
 };
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const denied = await requireAuth();
+  const denied = await requireAuth(req, { basicRealm: "InkLeaf OPDS" });
   if (denied) return denied;
 
   const { id } = await context.params;

@@ -11,6 +11,7 @@ import {
   DEFAULT_READER_SETTINGS,
   Highlight,
   HighlightColor,
+  OpdsSource,
   ReaderSettings,
   ReadingProgress,
 } from "./types";
@@ -112,6 +113,15 @@ export function getDb(): Database.Database {
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL,
       updated_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS opds_sources (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      url TEXT NOT NULL,
+      username TEXT NOT NULL DEFAULT '',
+      password TEXT NOT NULL DEFAULT '',
+      created_at INTEGER NOT NULL
     );
   `);
 
@@ -550,3 +560,51 @@ export function saveAiSettings(patch: Partial<AiSettings>): AiSettings {
   setSettingRaw("ai_settings", JSON.stringify(merged));
   return merged;
 }
+
+// ─── OPDS Sources ───────────────────────────────────────────────────
+
+export function listOpdsSources(): OpdsSource[] {
+  const db = getDb();
+  return db
+    .prepare(`SELECT * FROM opds_sources ORDER BY created_at ASC`)
+    .all() as OpdsSource[];
+}
+
+export function getOpdsSourceById(id: string): OpdsSource | null {
+  const db = getDb();
+  const row = db
+    .prepare(`SELECT * FROM opds_sources WHERE id = ?`)
+    .get(id) as OpdsSource | undefined;
+  return row ?? null;
+}
+
+export function createOpdsSource(input: {
+  name: string;
+  url: string;
+  username?: string;
+  password?: string;
+}): OpdsSource {
+  const db = getDb();
+  const id = crypto.randomUUID();
+  const now = Date.now();
+  const username = input.username?.trim() || "";
+  const password = input.password || "";
+  db.prepare(
+    `INSERT INTO opds_sources (id, name, url, username, password, created_at) VALUES (?, ?, ?, ?, ?, ?)`
+  ).run(id, input.name.trim(), input.url.trim(), username, password, now);
+  return {
+    id,
+    name: input.name.trim(),
+    url: input.url.trim(),
+    username,
+    password,
+    created_at: now,
+  };
+}
+
+export function deleteOpdsSource(id: string): boolean {
+  const db = getDb();
+  const res = db.prepare(`DELETE FROM opds_sources WHERE id = ?`).run(id);
+  return res.changes > 0;
+}
+

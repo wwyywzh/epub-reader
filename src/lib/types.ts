@@ -101,6 +101,51 @@ export interface SearchMatch {
   excerpt: string;
 }
 
+export interface OpdsSource {
+  id: string;
+  name: string;
+  url: string;
+  username: string;
+  password: string;
+  created_at: number;
+}
+
+export interface OpdsSourcePublic {
+  id: string;
+  name: string;
+  url: string;
+  username: string;
+  hasPassword: boolean;
+  created_at: number;
+}
+
+export interface OpdsAcquisitionLink {
+  href: string;
+  type: string;
+  title?: string;
+}
+
+export interface OpdsEntry {
+  id: string;
+  title: string;
+  author: string;
+  summary: string;
+  coverUrl: string | null;
+  navigationHref: string | null;
+  epubLinks: OpdsAcquisitionLink[];
+  updated?: string;
+}
+
+export interface OpdsFeed {
+  title: string;
+  url: string;
+  kind: "navigation" | "acquisition";
+  entries: OpdsEntry[];
+  nextUrl: string | null;
+  prevUrl: string | null;
+  searchUrl: string | null;
+}
+
 export const DEFAULT_READER_SETTINGS: ReaderSettings = {
   theme: "light",
   flow: "paginated",
