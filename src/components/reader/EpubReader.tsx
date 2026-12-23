@@ -11,6 +11,7 @@ import {
   ChevronRight,
   Cloud,
   CloudOff,
+  Headphones,
   List,
   Loader2,
   Search,
@@ -41,6 +42,7 @@ import { SettingsModal } from "../SettingsModal";
 import { AppearancePanel } from "./AppearancePanel";
 import { NavTab, NavigationDrawer, TocEntry } from "./NavigationDrawer";
 import { AiDrawer, PendingAiAction } from "./AiDrawer";
+import { TtsPlayerBar } from "./TtsPlayerBar";
 
 interface EpubReaderProps {
   bookId: string;
@@ -144,6 +146,7 @@ export function EpubReader({ bookId }: EpubReaderProps) {
   const [navTab, setNavTab] = useState<NavTab>("toc");
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
+  const [ttsOpen, setTtsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [pendingAiAction, setPendingAiAction] =
     useState<PendingAiAction | null>(null);
@@ -909,6 +912,15 @@ export function EpubReader({ bookId }: EpubReaderProps) {
               )}
             </button>
             <button
+              onClick={() => setTtsOpen((v) => !v)}
+              className={`p-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer ${
+                ttsOpen ? "text-amber-600 bg-amber-600/12" : ""
+              }`}
+              title="听书 (TTS 朗读)"
+            >
+              <Headphones className="w-4 h-4 sm:w-5 sm:h-5" />
+            </button>
+            <button
               onClick={() => setAppearanceOpen((v) => !v)}
               className="p-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
               title="排版与主题"
@@ -1093,6 +1105,21 @@ export function EpubReader({ bookId }: EpubReaderProps) {
           </button>
         </div>
       </footer>
+
+      <TtsPlayerBar
+        open={ttsOpen}
+        onClose={() => setTtsOpen(false)}
+        bookId={bookId}
+        bookTitle={bookMeta?.title || ""}
+        bookAuthor={bookMeta?.author || ""}
+        hasCover={Boolean(bookMeta?.cover_path)}
+        spineIndex={spineIndex}
+        onAdvanceChapter={(href, nextIdx) => {
+          setSpineIndex(nextIdx);
+          renditionRef.current?.display(href);
+        }}
+        onOpenSettings={() => setSettingsOpen(true)}
+      />
 
       {/* Drawers & Popovers */}
       <NavigationDrawer

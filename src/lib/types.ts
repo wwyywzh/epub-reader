@@ -146,6 +146,50 @@ export interface OpdsFeed {
   searchUrl: string | null;
 }
 
+export type TtsProvider = "edge" | "openai" | "browser";
+
+export interface TtsSettings {
+  provider: TtsProvider;
+  edgeVoice: string;
+  openaiBaseUrl: string;
+  openaiApiKey: string;
+  openaiModel: string;
+  openaiVoice: string;
+  rate: number; // 0.75 - 2.0
+}
+
+export interface TtsSettingsPublic {
+  provider: TtsProvider;
+  edgeVoice: string;
+  openaiBaseUrl: string;
+  hasOpenaiApiKey: boolean;
+  openaiApiKeyPreview: string;
+  openaiModel: string;
+  openaiVoice: string;
+  rate: number;
+}
+
+export const EDGE_TTS_VOICES = [
+  { id: "zh-CN-XiaoxiaoNeural", label: "晓晓（中文女声 · 温暖自然）" },
+  { id: "zh-CN-YunxiNeural", label: "云希（中文男声 · 阳光叙事）" },
+  { id: "zh-CN-YunjianNeural", label: "云健（中文男声 · 沉稳播音）" },
+  { id: "zh-CN-XiaoyiNeural", label: "晓伊（中文女声 · 温柔清亮）" },
+  { id: "zh-CN-YunyangNeural", label: "云扬（中文男声 · 新闻解说）" },
+  { id: "zh-TW-HsiaoChenNeural", label: "曉臻（繁體中文女聲）" },
+  { id: "en-US-AriaNeural", label: "Aria (English Female)" },
+  { id: "en-US-GuyNeural", label: "Guy (English Male)" },
+] as const;
+
+export const DEFAULT_TTS_SETTINGS: TtsSettings = {
+  provider: "edge",
+  edgeVoice: "zh-CN-XiaoxiaoNeural",
+  openaiBaseUrl: "",
+  openaiApiKey: "",
+  openaiModel: "tts-1",
+  openaiVoice: "alloy",
+  rate: 1.0,
+};
+
 export const DEFAULT_READER_SETTINGS: ReaderSettings = {
   theme: "light",
   flow: "paginated",

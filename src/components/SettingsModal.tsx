@@ -3,13 +3,20 @@
 import { useEffect, useState } from "react";
 import {
   CheckCircle2,
+  Headphones,
   KeyRound,
   Loader2,
   Sparkles,
   X,
   AlertCircle,
 } from "lucide-react";
-import { AiSettingsPublic } from "@/lib/types";
+import {
+  AiSettingsPublic,
+  DEFAULT_TTS_SETTINGS,
+  EDGE_TTS_VOICES,
+  TtsProvider,
+  TtsSettingsPublic,
+} from "@/lib/types";
 
 interface SettingsModalProps {
   open: boolean;
@@ -44,6 +51,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
 
+  // AI settings
   const [baseUrl, setBaseUrl] = useState("");
   const [apiKey, setApiKey] = useState("");
   const [apiKeyPreview, setApiKeyPreview] = useState("");
@@ -51,6 +59,24 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
   const [model, setModel] = useState("");
   const [systemPrompt, setSystemPrompt] = useState("");
 
+  // TTS settings
+  const [ttsProvider, setTtsProvider] = useState<TtsProvider>(
+    DEFAULT_TTS_SETTINGS.provider
+  );
+  const [edgeVoice, setEdgeVoice] = useState(DEFAULT_TTS_SETTINGS.edgeVoice);
+  const [ttsOpenaiBaseUrl, setTtsOpenaiBaseUrl] = useState("");
+  const [ttsOpenaiApiKey, setTtsOpenaiApiKey] = useState("");
+  const [hasTtsApiKey, setHasTtsApiKey] = useState(false);
+  const [ttsApiKeyPreview, setTtsApiKeyPreview] = useState("");
+  const [ttsOpenaiModel, setTtsOpenaiModel] = useState(
+    DEFAULT_TTS_SETTINGS.openaiModel
+  );
+  const [ttsOpenaiVoice, setTtsOpenaiVoice] = useState(
+    DEFAULT_TTS_SETTINGS.openaiVoice
+  );
+  const [ttsRate, setTtsRate] = useState(DEFAULT_TTS_SETTINGS.rate);
+
+  // Password settings
   const [hasPassword, setHasPassword] = useState(false);
   const [envPasswordLocked, setEnvPasswordLocked] = useState(false);
   const [newPassword, setNewPassword] = useState("");
@@ -66,6 +92,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
     setLoading(true);
     setStatusMsg(null);
     setApiKey("");
+    setTtsOpenaiApiKey("");
     setNewPassword("");
     setClearPassword(false);
 
@@ -74,6 +101,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
       .then(
         (data: {
           ai?: AiSettingsPublic;
+          tts?: TtsSettingsPublic;
           hasPassword?: boolean;
           envPasswordLocked?: boolean;
         }) => {
@@ -83,6 +111,16 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
             setApiKeyPreview(data.ai.apiKeyPreview);
             setModel(data.ai.model);
             setSystemPrompt(data.ai.systemPrompt);
+          }
+          if (data.tts) {
+            setTtsProvider(data.tts.provider);
+            setEdgeVoice(data.tts.edgeVoice);
+            setTtsOpenaiBaseUrl(data.tts.openaiBaseUrl);
+            setHasTtsApiKey(data.tts.hasOpenaiApiKey);
+            setTtsApiKeyPreview(data.tts.openaiApiKeyPreview);
+            setTtsOpenaiModel(data.tts.openaiModel);
+            setTtsOpenaiVoice(data.tts.openaiVoice);
+            setTtsRate(data.tts.rate);
           }
           setHasPassword(Boolean(data.hasPassword));
           setEnvPasswordLocked(Boolean(data.envPasswordLocked));
@@ -105,6 +143,17 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
           model,
           systemPrompt,
           ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
+        },
+        tts: {
+          provider: ttsProvider,
+          edgeVoice,
+          openaiBaseUrl: ttsOpenaiBaseUrl,
+          openaiModel: ttsOpenaiModel,
+          openaiVoice: ttsOpenaiVoice,
+          rate: ttsRate,
+          ...(ttsOpenaiApiKey.trim()
+            ? { openaiApiKey: ttsOpenaiApiKey.trim() }
+            : {}),
         },
       };
       if (!envPasswordLocked) {
@@ -129,8 +178,13 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
         setHasApiKey(data.ai.hasApiKey);
         setApiKeyPreview(data.ai.apiKeyPreview);
       }
+      if (data.tts) {
+        setHasTtsApiKey(data.tts.hasOpenaiApiKey);
+        setTtsApiKeyPreview(data.tts.openaiApiKeyPreview);
+      }
       setHasPassword(Boolean(data.hasPassword));
       setApiKey("");
+      setTtsOpenaiApiKey("");
       setNewPassword("");
       setClearPassword(false);
       setStatusMsg({ type: "ok", text: "设置已保存到本地 SQLite" });
@@ -176,7 +230,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
         <div className="sticky top-0 z-10 flex items-center justify-between px-6 py-4 border-b border-[var(--border-subtle)] bg-[var(--bg-card)]">
           <div className="flex items-center gap-2">
             <Sparkles className="w-5 h-5 text-amber-600" />
-            <h2 className="text-base font-semibold">系统与 AI 设置</h2>
+            <h2 className="text-base font-semibold">系统、AI 与听书设置</h2>
           </div>
           <button
             onClick={onClose}
@@ -196,11 +250,9 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
           <form onSubmit={handleSave} className="p-6 space-y-6">
             {/* AI Provider Section */}
             <section className="space-y-4">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-semibold">
-                  AI 伴读接口（OpenAI 兼容协议）
-                </h3>
-              </div>
+              <h3 className="text-sm font-semibold">
+                AI 伴读接口（OpenAI 兼容协议）
+              </h3>
 
               <div className="flex flex-wrap gap-1.5">
                 {PRESETS.map((p) => (
@@ -283,6 +335,129 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                 {testing && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 测试 AI 连接
               </button>
+            </section>
+
+            {/* TTS Audiobook Section */}
+            <section className="pt-4 border-t border-[var(--border-subtle)] space-y-3.5">
+              <div className="flex items-center gap-1.5">
+                <Headphones className="w-4 h-4 text-amber-600" />
+                <h3 className="text-sm font-semibold">听书语音引擎（TTS）</h3>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    { id: "edge", label: "Edge 免费神经" },
+                    { id: "openai", label: "OpenAI 兼容" },
+                    { id: "browser", label: "浏览器原生" },
+                  ] as Array<{ id: TtsProvider; label: string }>
+                ).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setTtsProvider(item.id)}
+                    className={`py-2 px-2 rounded-xl text-xs font-medium border transition-colors cursor-pointer ${
+                      ttsProvider === item.id
+                        ? "bg-amber-600/15 border-amber-600 text-amber-700 dark:text-amber-400"
+                        : "border-[var(--border-subtle)]"
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+
+              {ttsProvider === "edge" && (
+                <div>
+                  <label className="block text-xs font-medium text-[var(--text-muted)] mb-1">
+                    Edge 神经音色
+                  </label>
+                  <select
+                    value={edgeVoice}
+                    onChange={(e) => setEdgeVoice(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-sm focus:outline-none focus:ring-2 focus:ring-amber-600/40"
+                  >
+                    {EDGE_TTS_VOICES.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {ttsProvider === "openai" && (
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-medium text-[var(--text-muted)] mb-1">
+                      TTS Base URL（留空则复用上方 AI Base URL）
+                    </label>
+                    <input
+                      type="url"
+                      value={ttsOpenaiBaseUrl}
+                      onChange={(e) => setTtsOpenaiBaseUrl(e.target.value)}
+                      placeholder="例如 http://127.0.0.1:8880/v1（Kokoro-FastAPI）"
+                      className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-transparent text-sm focus:outline-none focus:ring-2 focus:ring-amber-600/40"
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div>
+                      <label className="block text-xs font-medium text-[var(--text-muted)] mb-1">
+                        TTS API Key {hasTtsApiKey && `(${ttsApiKeyPreview})`}
+                      </label>
+                      <input
+                        type="password"
+                        value={ttsOpenaiApiKey}
+                        onChange={(e) => setTtsOpenaiApiKey(e.target.value)}
+                        placeholder="留空复用 AI Key"
+                        className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-transparent text-sm focus:outline-none focus:ring-2 focus:ring-amber-600/40"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-[var(--text-muted)] mb-1">
+                        TTS 模型
+                      </label>
+                      <input
+                        type="text"
+                        value={ttsOpenaiModel}
+                        onChange={(e) => setTtsOpenaiModel(e.target.value)}
+                        placeholder="tts-1 / kokoro"
+                        className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-transparent text-sm focus:outline-none focus:ring-2 focus:ring-amber-600/40"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-[var(--text-muted)] mb-1">
+                        音色 (Voice)
+                      </label>
+                      <input
+                        type="text"
+                        value={ttsOpenaiVoice}
+                        onChange={(e) => setTtsOpenaiVoice(e.target.value)}
+                        placeholder="alloy / zf_xiaoxiao"
+                        className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-transparent text-sm focus:outline-none focus:ring-2 focus:ring-amber-600/40"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <div className="flex items-center justify-between text-xs mb-1">
+                  <span className="text-[var(--text-muted)]">默认朗读语速</span>
+                  <span className="font-medium tabular-nums">
+                    {ttsRate.toFixed(2)}x
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0.75}
+                  max={2.0}
+                  step={0.05}
+                  value={ttsRate}
+                  onChange={(e) => setTtsRate(Number(e.target.value))}
+                  className="w-full accent-amber-600"
+                />
+              </div>
             </section>
 
             {/* Optional Local Password */}

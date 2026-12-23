@@ -15,6 +15,9 @@
   - 划词即用：**解释**、**翻译**、**提炼**、**引用提问**。
   - 侧边栏伴读：**总结本章**（结果自动缓存至 SQLite）、**防剧透前情提要**（仅基于已读章节）、多轮章节问答。
   - 网页设置页可视化配置 `Base URL` / `API Key` / `Model`，兼容 OpenAI、DeepSeek、OpenRouter 及本地 **Ollama / LM Studio**，支持一键测试连通性。
+- **听书（三引擎 TTS 朗读）**：
+  - 支持 **Edge 免费神经语音**（晓晓/云希等中英文音色）、**OpenAI 兼容 `/v1/audio/speech`**（兼容云端及本地 Kokoro-FastAPI / CosyVoice）与**浏览器原生 TTS** 一键切换。
+  - 支持按句切分 + 后台预加载队列无缝连播、自动切章并同步阅读进度、语速调节（0.75x–2.0x）、睡眠定时器（15/30/60 分钟或播完本章）及手机锁屏 Media Session 线控。
 - **OPDS 双向集成**：
   - **OPDS 客户端（`/opds`）**：支持添加多个 OPDS 1.2 (Atom XML) / OPDS 2.0 (JSON) 书源（如 Calibre-Web、Komga、Standard Ebooks、Project Gutenberg，支持 Basic Auth），站内浏览目录、搜索并一键导入 EPUB 到本地书架。
   - **OPDS 服务端（`/api/opds`）**：将本地书库发布为标准 OPDS 1.2 Atom Feed（含 OpenSearch 搜索与 Basic Auth），可直接被 KOReader、静读天下（Moon+ Reader）等客户端订阅下载。

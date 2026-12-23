@@ -3,12 +3,14 @@ import { requireAuth } from "@/lib/api-guard";
 import {
   getAiSettings,
   getReaderSettings,
+  getTtsSettings,
   saveAiSettings,
   saveReaderSettings,
+  saveTtsSettings,
   setSettingRaw,
 } from "@/lib/db";
 import { getActivePassword } from "@/lib/auth";
-import { AiSettingsPublic } from "@/lib/types";
+import { AiSettingsPublic, TtsProvider, TtsSettingsPublic } from "@/lib/types";
 
 export const runtime = "nodejs";
 
@@ -29,8 +31,24 @@ function toPublicAiSettings(): AiSettingsPublic {
   };
 }
 
-export async function GET() {
-  const denied = await requireAuth();
+function toPublicTtsSettings(): TtsSettingsPublic {
+  const tts = getTtsSettings();
+  return {
+    provider: tts.provider,
+    edgeVoice: tts.edgeVoice,
+    openaiBaseUrl: tts.openaiBaseUrl,
+    hasOpenaiApiKey: tts.openaiApiKey.length > 0,
+    openaiApiKeyPreview: maskApiKey(tts.openaiApiKey),
+    openaiModel: tts.openaiModel,
+    openaiVoice: tts.openaiVoice,
+    rate: tts.rate,
+  };
+}
+
+const VALID_PROVIDERS = new Set<TtsProvider>(["edge", "openai", "browser"]);
+
+export async function GET(req: NextRequest) {
+  const denied = await requireAuth(req);
   if (denied) return denied;
 
   const envPasswordLocked = Boolean(process.env.ACCESS_PASSWORD?.trim());
@@ -39,13 +57,14 @@ export async function GET() {
   return NextResponse.json({
     reader: getReaderSettings(),
     ai: toPublicAiSettings(),
+    tts: toPublicTtsSettings(),
     hasPassword,
     envPasswordLocked,
   });
 }
 
 export async function PUT(req: NextRequest) {
-  const denied = await requireAuth();
+  const denied = await requireAuth(req);
   if (denied) return denied;
 
   const body = await req.json().catch(() => ({}));
@@ -60,13 +79,37 @@ export async function PUT(req: NextRequest) {
     if (typeof body.ai.model === "string") patch.model = body.ai.model;
     if (typeof body.ai.systemPrompt === "string")
       patch.systemPrompt = body.ai.systemPrompt;
-    // Only update API key if explicitly provided (empty string clears if clearApiKey=true)
     if (typeof body.ai.apiKey === "string" && body.ai.apiKey.trim().length > 0) {
       patch.apiKey = body.ai.apiKey;
     } else if (body.ai.clearApiKey === true) {
       patch.apiKey = "";
     }
     saveAiSettings(patch);
+  }
+
+  if (body.tts && typeof body.tts === "object") {
+    const patch: Record<string, unknown> = {};
+    if (VALID_PROVIDERS.has(body.tts.provider)) {
+      patch.provider = body.tts.provider;
+    }
+    if (typeof body.tts.edgeVoice === "string")
+      patch.edgeVoice = body.tts.edgeVoice;
+    if (typeof body.tts.openaiBaseUrl === "string")
+      patch.openaiBaseUrl = body.tts.openaiBaseUrl;
+    if (
+      typeof body.tts.openaiApiKey === "string" &&
+      body.tts.openaiApiKey.trim().length > 0
+    ) {
+      patch.openaiApiKey = body.tts.openaiApiKey;
+    } else if (body.tts.clearOpenaiApiKey === true) {
+      patch.openaiApiKey = "";
+    }
+    if (typeof body.tts.openaiModel === "string")
+      patch.openaiModel = body.tts.openaiModel;
+    if (typeof body.tts.openaiVoice === "string")
+      patch.openaiVoice = body.tts.openaiVoice;
+    if (typeof body.tts.rate === "number") patch.rate = body.tts.rate;
+    saveTtsSettings(patch);
   }
 
   if (
@@ -79,6 +122,7 @@ export async function PUT(req: NextRequest) {
   return NextResponse.json({
     reader: getReaderSettings(),
     ai: toPublicAiSettings(),
+    tts: toPublicTtsSettings(),
     hasPassword: getActivePassword().length > 0,
     envPasswordLocked: Boolean(process.env.ACCESS_PASSWORD?.trim()),
   });

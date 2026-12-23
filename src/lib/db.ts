@@ -9,11 +9,13 @@ import {
   Bookmark,
   DEFAULT_AI_SETTINGS,
   DEFAULT_READER_SETTINGS,
+  DEFAULT_TTS_SETTINGS,
   Highlight,
   HighlightColor,
   OpdsSource,
   ReaderSettings,
   ReadingProgress,
+  TtsSettings,
 } from "./types";
 
 export const DATA_DIR = process.env.DATA_DIR
@@ -558,6 +560,53 @@ export function saveAiSettings(patch: Partial<AiSettings>): AiSettings {
         : current.systemPrompt,
   };
   setSettingRaw("ai_settings", JSON.stringify(merged));
+  return merged;
+}
+
+export function getTtsSettings(): TtsSettings {
+  const raw = getSettingRaw("tts_settings");
+  let saved: Partial<TtsSettings> = {};
+  if (raw) {
+    try {
+      saved = JSON.parse(raw);
+    } catch {
+      saved = {};
+    }
+  }
+  return {
+    ...DEFAULT_TTS_SETTINGS,
+    ...saved,
+  };
+}
+
+export function saveTtsSettings(patch: Partial<TtsSettings>): TtsSettings {
+  const current = getTtsSettings();
+  const merged: TtsSettings = {
+    provider: patch.provider ?? current.provider,
+    edgeVoice:
+      patch.edgeVoice !== undefined ? patch.edgeVoice.trim() : current.edgeVoice,
+    openaiBaseUrl:
+      patch.openaiBaseUrl !== undefined
+        ? patch.openaiBaseUrl.trim()
+        : current.openaiBaseUrl,
+    openaiApiKey:
+      patch.openaiApiKey !== undefined
+        ? patch.openaiApiKey.trim()
+        : current.openaiApiKey,
+    openaiModel:
+      patch.openaiModel !== undefined
+        ? patch.openaiModel.trim()
+        : current.openaiModel,
+    openaiVoice:
+      patch.openaiVoice !== undefined
+        ? patch.openaiVoice.trim()
+        : current.openaiVoice,
+    rate:
+      typeof patch.rate === "number" && Number.isFinite(patch.rate)
+        ? Math.max(0.5, Math.min(2.5, patch.rate))
+        : current.rate,
+  };
+  setSettingRaw("tts_settings", JSON.stringify(merged));
   return merged;
 }
 
