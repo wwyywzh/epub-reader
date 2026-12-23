@@ -175,6 +175,7 @@ export function EpubReader({ bookId }: EpubReaderProps) {
   const [ttsOpen, setTtsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsVersion, setSettingsVersion] = useState(0);
+  const [pageSyncVersion, setPageSyncVersion] = useState(0);
   const [pendingAiAction, setPendingAiAction] =
     useState<PendingAiAction | null>(null);
 
@@ -191,6 +192,7 @@ export function EpubReader({ bookId }: EpubReaderProps) {
   const tocRef = useRef<TocEntry[]>([]);
   const currentCfiRef = useRef("");
   const chapterTitleRef = useRef("");
+  const ttsDrivingUntilRef = useRef(0);
   const latestProgressRef = useRef<{
     cfi: string;
     percentage: number;
@@ -435,6 +437,10 @@ export function EpubReader({ bookId }: EpubReaderProps) {
           chapter_title: label || chapterTitleRef.current,
           spine_index: sIdx,
         });
+
+        if (Date.now() > ttsDrivingUntilRef.current) {
+          setPageSyncVersion((v) => v + 1);
+        }
       });
 
       // Text selection handler
@@ -1014,6 +1020,190 @@ export function EpubReader({ bookId }: EpubReaderProps) {
     setAiOpen(true);
   }
 
+  // Extract visible text & page ratio on the currently rendered screen for TTS alignment
+  const getVisiblePageAnchor = useCallback((): {
+    visibleText: string;
+    pageRatio: number;
+  } => {
+    const rendition = renditionRef.current as unknown as {
+      location?: {
+        start?: { cfi?: string; displayed?: { page?: number; total?: number } };
+        end?: { cfi?: string };
+      };
+      getRange?: (cfi: string) => Range | undefined;
+    } | null;
+
+    const loc = rendition?.location;
+    const page = loc?.start?.displayed?.page ?? 1;
+    const total = loc?.start?.displayed?.total ?? 1;
+    const pageRatio =
+      total > 1 ? Math.max(0, Math.min(1, (page - 1) / total)) : 0;
+
+    let visibleText = "";
+    try {
+      if (loc?.start?.cfi && rendition?.getRange) {
+        const startRange = rendition.getRange(loc.start.cfi);
+        const endRange = loc.end?.cfi
+          ? rendition.getRange(loc.end.cfi)
+          : undefined;
+        if (startRange) {
+          const doc = startRange.startContainer.ownerDocument;
+          if (doc) {
+            if (
+              endRange &&
+              endRange.endContainer.ownerDocument === doc
+            ) {
+              const range = doc.createRange();
+              range.setStart(startRange.startContainer, startRange.startOffset);
+              range.setEnd(endRange.endContainer, endRange.endOffset);
+              visibleText = range.toString().trim();
+            } else {
+              // Fallback: collect text from startRange forward
+              const walker = doc.createTreeWalker(
+                doc.body,
+                NodeFilter.SHOW_TEXT
+              );
+              let started = false;
+              let collected = "";
+              let node: Node | null;
+              while ((node = walker.nextNode()) && collected.length < 300) {
+                if (node === startRange.startContainer) {
+                  started = true;
+                  collected += (node.textContent || "").slice(
+                    startRange.startOffset
+                  );
+                } else if (started) {
+                  collected += node.textContent || "";
+                }
+              }
+              visibleText = collected.trim();
+            }
+          }
+        }
+      }
+    } catch {
+      // ignore range extraction errors and rely on pageRatio fallback
+    }
+
+    return { visibleText, pageRatio };
+  }, []);
+
+  // Turn the reader page to keep up with the sentence currently being spoken by TTS
+  const syncPageToSentence = useCallback(
+    (sentence: string, chunkIndex: number, totalChunks: number) => {
+      const rendition = renditionRef.current as unknown as {
+        location?: { start?: { cfi?: string }; end?: { cfi?: string } };
+        epubcfi?: { compare: (a: string, b: string) => number };
+        getContents?: () => Array<{
+          document?: Document;
+          cfiFromRange?: (range: Range) => string;
+        }>;
+        display?: (target: string) => Promise<void>;
+      } | null;
+
+      if (!rendition?.getContents || !rendition.display) return;
+      const content = rendition.getContents()[0];
+      const doc = content?.document;
+      if (!doc?.body || !content.cfiFromRange) return;
+
+      const normSentence = sentence.replace(/\s+/g, "");
+      if (normSentence.length < 4) return;
+
+      // Build normalized text map across text nodes in current chapter
+      const nodes: Array<{ node: Text; start: number; offsets: number[] }> = [];
+      let fullNorm = "";
+      const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+      let cur: Node | null;
+      while ((cur = walker.nextNode())) {
+        const raw = cur.textContent || "";
+        if (!raw) continue;
+        const offsets: number[] = [];
+        const start = fullNorm.length;
+        for (let i = 0; i < raw.length; i++) {
+          if (!/\s/.test(raw[i])) {
+            fullNorm += raw[i];
+            offsets.push(i);
+          }
+        }
+        if (offsets.length > 0) {
+          nodes.push({ node: cur as Text, start, offsets });
+        }
+      }
+      if (!fullNorm) return;
+
+      // Find all occurrences of probe and choose the one closest to expected chapter ratio
+      const probe = normSentence.slice(0, Math.min(24, normSentence.length));
+      const fallbackProbe = normSentence.slice(
+        0,
+        Math.min(12, normSentence.length)
+      );
+      const expectedPos =
+        totalChunks > 0 ? (chunkIndex / totalChunks) * fullNorm.length : 0;
+
+      const findClosest = (needle: string): number => {
+        if (!needle) return -1;
+        let bestIdx = -1;
+        let bestDist = Infinity;
+        let searchFrom = 0;
+        while (searchFrom < fullNorm.length) {
+          const idx = fullNorm.indexOf(needle, searchFrom);
+          if (idx === -1) break;
+          const dist = Math.abs(idx - expectedPos);
+          if (dist < bestDist) {
+            bestDist = dist;
+            bestIdx = idx;
+          }
+          searchFrom = idx + Math.max(1, Math.floor(needle.length / 2));
+        }
+        return bestIdx;
+      };
+
+      let matchIdx = findClosest(probe);
+      if (matchIdx === -1 && fallbackProbe !== probe) {
+        matchIdx = findClosest(fallbackProbe);
+      }
+      if (matchIdx === -1) return;
+
+      // Map normalized offset back to DOM (TextNode, offset)
+      const entry = nodes.find(
+        (n) => matchIdx >= n.start && matchIdx < n.start + n.offsets.length
+      );
+      if (!entry) return;
+
+      try {
+        const range = doc.createRange();
+        const localOffset = entry.offsets[matchIdx - entry.start];
+        range.setStart(entry.node, localOffset);
+        range.setEnd(
+          entry.node,
+          Math.min(entry.node.length, localOffset + 1)
+        );
+        const sentenceCfi = content.cfiFromRange(range);
+        if (!sentenceCfi) return;
+
+        // Only turn the page if sentenceCfi is outside the currently displayed page range
+        const loc = rendition.location;
+        if (
+          loc?.start?.cfi &&
+          loc?.end?.cfi &&
+          rendition.epubcfi?.compare
+        ) {
+          const cmpStart = rendition.epubcfi.compare(sentenceCfi, loc.start.cfi);
+          const cmpEnd = rendition.epubcfi.compare(sentenceCfi, loc.end.cfi);
+          if (cmpStart >= 0 && cmpEnd <= 0) {
+            return; // Already visible on screen
+          }
+        }
+
+        ttsDrivingUntilRef.current = Date.now() + 1400;
+        rendition.display(sentenceCfi).catch(() => {});
+      } catch {
+        // ignore CFI comparison/display errors
+      }
+    },
+    []
+  );
+
   if (authLocked) {
     return (
       <AuthGate
@@ -1344,7 +1534,11 @@ export function EpubReader({ bookId }: EpubReaderProps) {
         hasCover={Boolean(bookMeta?.cover_path)}
         spineIndex={spineIndex}
         settingsVersion={settingsVersion}
+        pageSyncVersion={pageSyncVersion}
+        getVisiblePageAnchor={getVisiblePageAnchor}
+        onSentenceChange={syncPageToSentence}
         onAdvanceChapter={(href, nextIdx) => {
+          ttsDrivingUntilRef.current = Date.now() + 1800;
           setSpineIndex(nextIdx);
           renditionRef.current?.display(href);
         }}

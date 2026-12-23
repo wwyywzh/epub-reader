@@ -41,8 +41,63 @@ interface TtsPlayerBarProps {
   hasCover: boolean;
   spineIndex: number;
   settingsVersion?: number;
+  pageSyncVersion?: number;
+  getVisiblePageAnchor?: () => { visibleText: string; pageRatio: number };
+  onSentenceChange?: (
+    sentence: string,
+    chunkIndex: number,
+    totalChunks: number
+  ) => void;
   onAdvanceChapter: (href: string, nextSpineIndex: number) => void;
   onOpenSettings: () => void;
+}
+
+function findBestChunkIndex(
+  chunks: string[],
+  visibleText: string,
+  pageRatio: number
+): number {
+  if (chunks.length <= 1) return 0;
+
+  const fallbackIdx = Math.max(
+    0,
+    Math.min(chunks.length - 1, Math.floor(pageRatio * chunks.length))
+  );
+
+  const normVis = visibleText.replace(/\s+/g, "");
+  if (normVis.length < 6) return fallbackIdx;
+
+  // Build probe prefixes from the start of the visible screen text
+  const probes = [
+    normVis.slice(0, Math.min(20, normVis.length)),
+    normVis.slice(4, Math.min(24, normVis.length)),
+    normVis.slice(0, Math.min(10, normVis.length)),
+  ].filter((p) => p.length >= 6);
+
+  const normChunks = chunks.map((c) => c.replace(/\s+/g, ""));
+  const visWindow = normVis.slice(0, 140);
+
+  for (const probe of probes) {
+    let bestIdx = -1;
+    let bestDist = Infinity;
+    for (let i = 0; i < normChunks.length; i++) {
+      const nc = normChunks[i];
+      if (!nc) continue;
+      if (
+        nc.includes(probe) ||
+        (nc.length >= 6 && visWindow.includes(nc.slice(0, Math.min(18, nc.length))))
+      ) {
+        const dist = Math.abs(i - fallbackIdx);
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestIdx = i;
+        }
+      }
+    }
+    if (bestIdx !== -1) return bestIdx;
+  }
+
+  return fallbackIdx;
 }
 
 const SPEED_OPTIONS = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
@@ -59,6 +114,9 @@ export function TtsPlayerBar({
   hasCover,
   spineIndex,
   settingsVersion = 0,
+  pageSyncVersion = 0,
+  getVisiblePageAnchor,
+  onSentenceChange,
   onAdvanceChapter,
   onOpenSettings,
 }: TtsPlayerBarProps) {
@@ -88,8 +146,10 @@ export function TtsPlayerBar({
   const playSessionRef = useRef(0);
   const loadedSpineRef = useRef<number | null>(null);
   const shouldAutoPlayOnChapterLoadRef = useRef(false);
+  const shouldStartFromBeginningRef = useRef(false);
   const emptySkipCountRef = useRef(0);
   const sleepDeadlineRef = useRef<number | null>(null);
+  const lastSyncedPageVersionRef = useRef(pageSyncVersion);
 
   // Load saved TTS settings when opened or after SettingsModal closes
   useEffect(() => {
@@ -151,6 +211,7 @@ export function TtsPlayerBar({
       clearAudioCache();
       resetMediaSession();
       loadedSpineRef.current = null;
+      shouldStartFromBeginningRef.current = false;
       emptySkipCountRef.current = 0;
       setSleepMode("off");
       setSleepMinutesLeft(null);
@@ -214,8 +275,19 @@ export function TtsPlayerBar({
         if (cancelled) return;
         loadedSpineRef.current = spineIndex;
         setChapter(data);
-        setChunkIndex(0);
+        lastSyncedPageVersionRef.current = pageSyncVersion;
+
+        const startFromZero = shouldStartFromBeginningRef.current;
+        shouldStartFromBeginningRef.current = false;
+
+        let initialIdx = 0;
+        if (!startFromZero && data.chunks.length > 0 && getVisiblePageAnchor) {
+          const { visibleText, pageRatio } = getVisiblePageAnchor();
+          initialIdx = findBestChunkIndex(data.chunks, visibleText, pageRatio);
+        }
+        setChunkIndex(initialIdx);
         setLoadingChapter(false);
+
         if (data.chunks.length > 0) {
           emptySkipCountRef.current = 0;
           if (shouldAutoPlayOnChapterLoadRef.current) {
@@ -229,6 +301,7 @@ export function TtsPlayerBar({
             emptySkipCountRef.current < 10
           ) {
             emptySkipCountRef.current += 1;
+            shouldStartFromBeginningRef.current = true;
             onAdvanceChapter(data.nextHref, data.nextSpineIndex);
           } else {
             shouldAutoPlayOnChapterLoadRef.current = false;
@@ -241,6 +314,7 @@ export function TtsPlayerBar({
         setError(err instanceof Error ? err.message : "加载章节文本失败");
         setLoadingChapter(false);
         shouldAutoPlayOnChapterLoadRef.current = false;
+        shouldStartFromBeginningRef.current = false;
       });
 
     return () => {
@@ -248,6 +322,19 @@ export function TtsPlayerBar({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, bookId, spineIndex]);
+
+  // Re-align TTS chunk index when the user manually turns pages within the same chapter
+  useEffect(() => {
+    if (!open || !chapter || chapter.chunks.length === 0) return;
+    if (loadedSpineRef.current !== spineIndex) return;
+    if (lastSyncedPageVersionRef.current === pageSyncVersion) return;
+    lastSyncedPageVersionRef.current = pageSyncVersion;
+
+    if (!getVisiblePageAnchor) return;
+    const { visibleText, pageRatio } = getVisiblePageAnchor();
+    const matchedIdx = findBestChunkIndex(chapter.chunks, visibleText, pageRatio);
+    setChunkIndex((prev) => (prev === matchedIdx ? prev : matchedIdx));
+  }, [open, chapter, spineIndex, pageSyncVersion, getVisiblePageAnchor]);
 
   const fetchAudioUrl = useCallback(
     (
@@ -333,6 +420,7 @@ export function TtsPlayerBar({
       setSleepMode("off");
     } else if (chapter.nextHref && chapter.nextSpineIndex !== null) {
       shouldAutoPlayOnChapterLoadRef.current = true;
+      shouldStartFromBeginningRef.current = true;
       onAdvanceChapter(chapter.nextHref, chapter.nextSpineIndex);
     } else {
       stopPlayback();
@@ -347,6 +435,7 @@ export function TtsPlayerBar({
 
     const session = ++playSessionRef.current;
     setError("");
+    onSentenceChange?.(text, chunkIndex, chapter.chunks.length);
 
     // Browser native Web Speech API
     if (provider === "browser") {
@@ -439,6 +528,7 @@ export function TtsPlayerBar({
     rate,
     fetchAudioUrl,
     handleChunkFinished,
+    onSentenceChange,
   ]);
 
   // Mobile lock-screen & Bluetooth Media Session controls
@@ -500,6 +590,7 @@ export function TtsPlayerBar({
       chapter.nextSpineIndex !== null
     ) {
       shouldAutoPlayOnChapterLoadRef.current = true;
+      shouldStartFromBeginningRef.current = true;
       emptySkipCountRef.current = 1;
       onAdvanceChapter(chapter.nextHref, chapter.nextSpineIndex);
     } else {
@@ -513,6 +604,7 @@ export function TtsPlayerBar({
       setChunkIndex((idx) => Math.max(0, idx - 1));
     } else if (chapter.prevHref && chapter.prevSpineIndex !== null) {
       if (playing) shouldAutoPlayOnChapterLoadRef.current = true;
+      shouldStartFromBeginningRef.current = true;
       onAdvanceChapter(chapter.prevHref, chapter.prevSpineIndex);
     }
   }
@@ -523,6 +615,7 @@ export function TtsPlayerBar({
       setChunkIndex((idx) => idx + 1);
     } else if (chapter.nextHref && chapter.nextSpineIndex !== null) {
       if (playing) shouldAutoPlayOnChapterLoadRef.current = true;
+      shouldStartFromBeginningRef.current = true;
       onAdvanceChapter(chapter.nextHref, chapter.nextSpineIndex);
     }
   }
