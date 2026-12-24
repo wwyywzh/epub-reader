@@ -146,7 +146,7 @@ export interface OpdsFeed {
   searchUrl: string | null;
 }
 
-export type TtsProvider = "edge" | "openai" | "browser";
+export type TtsProvider = "edge" | "openai" | "deepgram" | "browser";
 
 export interface TtsSettings {
   provider: TtsProvider;
@@ -155,6 +155,9 @@ export interface TtsSettings {
   openaiApiKey: string;
   openaiModel: string;
   openaiVoice: string;
+  deepgramBaseUrl: string;
+  deepgramApiKey: string;
+  deepgramVoice: string;
   rate: number; // 0.75 - 2.0
 }
 
@@ -166,6 +169,10 @@ export interface TtsSettingsPublic {
   openaiApiKeyPreview: string;
   openaiModel: string;
   openaiVoice: string;
+  deepgramBaseUrl: string;
+  hasDeepgramApiKey: boolean;
+  deepgramApiKeyPreview: string;
+  deepgramVoice: string;
   rate: number;
 }
 
@@ -180,6 +187,27 @@ export const EDGE_TTS_VOICES = [
   { id: "en-US-GuyNeural", label: "Guy (English Male)" },
 ] as const;
 
+export const DEEPGRAM_TTS_VOICES = [
+  // Aura-2 (/v1/speak)
+  { id: "aura-2-thalia-en", label: "Thalia（Aura-2 · 英文女声 · 清晰自然）", group: "Aura-2" },
+  { id: "aura-2-andromeda-en", label: "Andromeda（Aura-2 · 英文女声 · 富有表现力）", group: "Aura-2" },
+  { id: "aura-2-helena-en", label: "Helena（Aura-2 · 英文女声 · 温暖亲切）", group: "Aura-2" },
+  { id: "aura-2-apollo-en", label: "Apollo（Aura-2 · 英文男声 · 自信沉稳）", group: "Aura-2" },
+  { id: "aura-2-arcas-en", label: "Arcas（Aura-2 · 英文男声 · 流畅自然）", group: "Aura-2" },
+  { id: "aura-2-aries-en", label: "Aries（Aura-2 · 英文男声 · 温暖有力）", group: "Aura-2" },
+  { id: "aura-2-ama-ja", label: "Ama（Aura-2 · 日语女声）", group: "Aura-2" },
+  // Flux TTS (/v2/speak)
+  { id: "flux-lijuan-zh", label: "Lijuan（Flux · 中文女声 · 清晰温婉）", group: "Flux" },
+  { id: "flux-wenjing-zh", label: "Wenjing（Flux · 中文女声 · 温暖柔和）", group: "Flux" },
+  { id: "flux-haoran-zh", label: "Haoran（Flux · 中文男声 · 沉稳叙事）", group: "Flux" },
+  { id: "flux-bo-zh", label: "Bo（Flux · 中文男声 · 温暖自然）", group: "Flux" },
+  { id: "flux-chiaying-zh", label: "Chiaying（Flux · 台灣國語女聲）", group: "Flux" },
+  { id: "flux-manlok-zh", label: "Manlok（Flux · 粵語男聲）", group: "Flux" },
+  { id: "flux-haley-en", label: "Haley（Flux · 英文女声）", group: "Flux" },
+  { id: "flux-alexis-en", label: "Alexis（Flux · 英文女声）", group: "Flux" },
+  { id: "flux-kit-en", label: "Kit（Flux · 英文男声）", group: "Flux" },
+] as const;
+
 export const DEFAULT_TTS_SETTINGS: TtsSettings = {
   provider: "edge",
   edgeVoice: "zh-CN-XiaoxiaoNeural",
@@ -187,6 +215,9 @@ export const DEFAULT_TTS_SETTINGS: TtsSettings = {
   openaiApiKey: "",
   openaiModel: "tts-1",
   openaiVoice: "alloy",
+  deepgramBaseUrl: "https://api.deepgram.com",
+  deepgramApiKey: "",
+  deepgramVoice: "aura-2-thalia-en",
   rate: 1.0,
 };
 

@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  DEEPGRAM_TTS_VOICES,
   DEFAULT_TTS_SETTINGS,
   EDGE_TTS_VOICES,
   TtsProvider,
@@ -127,6 +128,9 @@ export function TtsPlayerBar({
   const [openaiVoice, setOpenaiVoice] = useState(
     DEFAULT_TTS_SETTINGS.openaiVoice
   );
+  const [deepgramVoice, setDeepgramVoice] = useState(
+    DEFAULT_TTS_SETTINGS.deepgramVoice
+  );
   const [rate, setRate] = useState(DEFAULT_TTS_SETTINGS.rate);
 
   const [chapter, setChapter] = useState<ChapterData | null>(null);
@@ -141,7 +145,9 @@ export function TtsPlayerBar({
   const [showControlsPopover, setShowControlsPopover] = useState(false);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const prefetchCacheRef = useRef<Map<string, Promise<string>>>(new Map());
+  const prefetchCacheRef = useRef<
+    Map<string, Promise<{ url: string; appliedRate: number }>>
+  >(new Map());
   const objectUrlByKeyRef = useRef<Map<string, string>>(new Map());
   const playSessionRef = useRef(0);
   const loadedSpineRef = useRef<number | null>(null);
@@ -161,6 +167,7 @@ export function TtsPlayerBar({
           setProvider(data.tts.provider);
           setEdgeVoice(data.tts.edgeVoice);
           setOpenaiVoice(data.tts.openaiVoice);
+          setDeepgramVoice(data.tts.deepgramVoice);
           setRate(data.tts.rate);
         }
       })
@@ -342,7 +349,7 @@ export function TtsPlayerBar({
       p: TtsProvider,
       voice: string,
       speed: number
-    ): Promise<string> => {
+    ): Promise<{ url: string; appliedRate: number }> => {
       const key = `${p}|${voice}|${speed.toFixed(2)}|${text}`;
       const existing = prefetchCacheRef.current.get(key);
       if (existing) {
@@ -390,10 +397,13 @@ export function TtsPlayerBar({
             const data = await res.json().catch(() => ({}));
             throw new Error(data.error || `语音合成失败 (${res.status})`);
           }
+          const headerRate = Number(res.headers.get("X-TTS-Audio-Rate"));
+          const appliedRate =
+            Number.isFinite(headerRate) && headerRate > 0 ? headerRate : speed;
           const blob = await res.blob();
           const url = URL.createObjectURL(blob);
           objectUrlByKeyRef.current.set(key, url);
-          return url;
+          return { url, appliedRate };
         })
         .catch((err) => {
           prefetchCacheRef.current.delete(key);
@@ -471,8 +481,13 @@ export function TtsPlayerBar({
       return;
     }
 
-    // Server-synthesized audio (Edge Neural TTS or OpenAI-compatible TTS)
-    const activeVoice = provider === "edge" ? edgeVoice : openaiVoice;
+    // Server-synthesized audio (Edge Neural TTS, OpenAI-compatible TTS, or Deepgram TTS)
+    const activeVoice =
+      provider === "edge"
+        ? edgeVoice
+        : provider === "deepgram"
+        ? deepgramVoice
+        : openaiVoice;
     setLoadingAudio(true);
 
     // Prefetch next 2 chunks in background for gapless playback
@@ -484,14 +499,18 @@ export function TtsPlayerBar({
     }
 
     fetchAudioUrl(text, provider, activeVoice, rate)
-      .then((url) => {
+      .then(({ url, appliedRate }) => {
         if (playSessionRef.current !== session) return;
         setLoadingAudio(false);
         if (!audioRef.current) {
           audioRef.current = new Audio();
         }
         const audio = audioRef.current;
+        const playbackRate =
+          appliedRate > 0 ? Math.max(0.5, Math.min(2.5, rate / appliedRate)) : 1;
+        audio.defaultPlaybackRate = playbackRate;
         audio.src = url;
+        audio.playbackRate = playbackRate;
         audio.onended = () => {
           if (playSessionRef.current !== session) return;
           handleChunkFinished();
@@ -525,6 +544,7 @@ export function TtsPlayerBar({
     provider,
     edgeVoice,
     openaiVoice,
+    deepgramVoice,
     rate,
     fetchAudioUrl,
     handleChunkFinished,
@@ -659,11 +679,12 @@ export function TtsPlayerBar({
             </button>
           </div>
 
-          <div className="grid grid-cols-3 gap-1.5">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
             {(
               [
                 { id: "edge", label: "Edge 神经语音" },
                 { id: "openai", label: "OpenAI 兼容" },
+                { id: "deepgram", label: "Deepgram" },
                 { id: "browser", label: "浏览器原生" },
               ] as Array<{ id: TtsProvider; label: string }>
             ).map((eng) => (
@@ -698,6 +719,42 @@ export function TtsPlayerBar({
                   {v.label}
                 </option>
               ))}
+            </select>
+          )}
+
+          {provider === "deepgram" && (
+            <select
+              value={deepgramVoice}
+              onChange={(e) => {
+                setDeepgramVoice(e.target.value);
+                persistTtsPatch({ deepgramVoice: e.target.value });
+              }}
+              className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs focus:outline-none focus:ring-1 focus:ring-amber-600"
+            >
+              {!DEEPGRAM_TTS_VOICES.some((v) => v.id === deepgramVoice) &&
+                deepgramVoice && (
+                  <option value={deepgramVoice}>
+                    自定义：{deepgramVoice}
+                  </option>
+                )}
+              <optgroup label="Aura-2（/v1/speak）">
+                {DEEPGRAM_TTS_VOICES.filter((v) => v.group === "Aura-2").map(
+                  (v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.label}
+                    </option>
+                  )
+                )}
+              </optgroup>
+              <optgroup label="Flux TTS（/v2/speak · 支持中文）">
+                {DEEPGRAM_TTS_VOICES.filter((v) => v.group === "Flux").map(
+                  (v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.label}
+                    </option>
+                  )
+                )}
+              </optgroup>
             </select>
           )}
         </div>
@@ -754,6 +811,8 @@ export function TtsPlayerBar({
                 ? "Edge"
                 : provider === "openai"
                 ? "OpenAI"
+                : provider === "deepgram"
+                ? "Deepgram"
                 : "原生"}
             </span>
           </button>

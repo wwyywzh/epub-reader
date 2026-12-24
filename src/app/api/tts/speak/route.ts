@@ -3,6 +3,10 @@ import crypto from "node:crypto";
 import { MsEdgeTTS, OUTPUT_FORMAT } from "msedge-tts";
 import { requireAuth } from "@/lib/api-guard";
 import { getAiSettings, getTtsSettings } from "@/lib/db";
+import {
+  SynthesizedAudio,
+  synthesizeDeepgramTts,
+} from "@/lib/deepgram-tts";
 
 export const runtime = "nodejs";
 
@@ -10,34 +14,37 @@ export const runtime = "nodejs";
 const MAX_CACHE_ENTRIES = 80;
 declare global {
   // eslint-disable-next-line no-var
-  var __ttsAudioCache: Map<string, Buffer> | undefined;
+  var __ttsAudioCache: Map<string, SynthesizedAudio | Buffer> | undefined;
 }
 
-function getAudioCache(): Map<string, Buffer> {
+function getAudioCache(): Map<string, SynthesizedAudio | Buffer> {
   if (!global.__ttsAudioCache) {
     global.__ttsAudioCache = new Map();
   }
   return global.__ttsAudioCache;
 }
 
-function cacheGet(key: string): Buffer | undefined {
+function cacheGet(key: string): SynthesizedAudio | undefined {
   const cache = getAudioCache();
   const val = cache.get(key);
-  if (val) {
-    // Refresh LRU order
+  if (!val) return undefined;
+  if (Buffer.isBuffer(val)) {
     cache.delete(key);
-    cache.set(key, val);
+    return undefined;
   }
+  // Refresh LRU order
+  cache.delete(key);
+  cache.set(key, val);
   return val;
 }
 
-function cacheSet(key: string, buf: Buffer) {
+function cacheSet(key: string, entry: SynthesizedAudio) {
   const cache = getAudioCache();
   if (cache.size >= MAX_CACHE_ENTRIES) {
     const oldestKey = cache.keys().next().value;
     if (oldestKey) cache.delete(oldestKey);
   }
-  cache.set(key, buf);
+  cache.set(key, entry);
 }
 
 function formatEdgeRate(rate: number): string {
@@ -137,10 +144,12 @@ export async function POST(req: NextRequest) {
   const savedAi = getAiSettings();
 
   const provider =
-    body.provider === "edge" || body.provider === "openai"
+    body.provider === "edge" ||
+    body.provider === "openai" ||
+    body.provider === "deepgram"
       ? body.provider
-      : savedTts.provider === "openai"
-      ? "openai"
+      : savedTts.provider === "openai" || savedTts.provider === "deepgram"
+      ? savedTts.provider
       : "edge";
 
   const rate =
@@ -153,31 +162,47 @@ export async function POST(req: NextRequest) {
       ? body.voice.trim()
       : provider === "edge"
       ? savedTts.edgeVoice
+      : provider === "deepgram"
+      ? savedTts.deepgramVoice
       : savedTts.openaiVoice;
 
   const openaiBaseUrl = (savedTts.openaiBaseUrl || savedAi.baseUrl || "").trim();
   const openaiApiKey = (savedTts.openaiApiKey || savedAi.apiKey || "").trim();
   const openaiModel = savedTts.openaiModel || "tts-1";
+  const deepgramBaseUrl = (
+    savedTts.deepgramBaseUrl || "https://api.deepgram.com"
+  ).trim();
+  const deepgramApiKey = (savedTts.deepgramApiKey || "").trim();
+
+  const providerScope =
+    provider === "openai"
+      ? `${openaiBaseUrl}|${openaiModel}`
+      : provider === "deepgram"
+      ? deepgramBaseUrl
+      : "";
 
   const cacheKey = crypto
     .createHash("sha256")
-    .update(`${provider}|${voice}|${rate.toFixed(2)}|${openaiModel}|${text}`)
+    .update(`${provider}|${voice}|${rate.toFixed(2)}|${providerScope}|${text}`)
     .digest("hex");
 
   const cached = cacheGet(cacheKey);
   if (cached) {
-    return new NextResponse(new Uint8Array(cached), {
+    return new NextResponse(new Uint8Array(cached.buffer), {
       status: 200,
       headers: {
         "Content-Type": "audio/mpeg",
-        "Content-Length": String(cached.length),
+        "Content-Length": String(cached.buffer.length),
         "X-TTS-Cache": "HIT",
+        "X-TTS-Audio-Rate": String(cached.appliedRate),
       },
     });
   }
 
   try {
     let audioBuffer: Buffer;
+    let appliedRate = rate;
+
     if (provider === "openai") {
       if (!openaiBaseUrl) {
         return NextResponse.json(
@@ -193,6 +218,22 @@ export async function POST(req: NextRequest) {
         voice,
         rate,
       });
+    } else if (provider === "deepgram") {
+      if (!deepgramApiKey) {
+        return NextResponse.json(
+          { error: "请先在设置中配置 Deepgram API Key" },
+          { status: 400 }
+        );
+      }
+      const result = await synthesizeDeepgramTts({
+        text,
+        baseUrl: deepgramBaseUrl,
+        apiKey: deepgramApiKey,
+        voice,
+        rate,
+      });
+      audioBuffer = result.buffer;
+      appliedRate = result.appliedRate;
     } else {
       audioBuffer = await synthesizeEdgeTts(text, voice, rate);
     }
@@ -201,13 +242,14 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "语音合成返回空音频" }, { status: 502 });
     }
 
-    cacheSet(cacheKey, audioBuffer);
+    cacheSet(cacheKey, { buffer: audioBuffer, appliedRate });
     return new NextResponse(new Uint8Array(audioBuffer), {
       status: 200,
       headers: {
         "Content-Type": "audio/mpeg",
         "Content-Length": String(audioBuffer.length),
         "X-TTS-Cache": "MISS",
+        "X-TTS-Audio-Rate": String(appliedRate),
       },
     });
   } catch (err) {

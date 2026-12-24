@@ -586,51 +586,82 @@ export function saveAiSettings(patch: Partial<AiSettings>): AiSettings {
   return merged;
 }
 
-export function getTtsSettings(): TtsSettings {
+function getSavedTtsSettingsRaw(): Partial<TtsSettings> {
   const raw = getSettingRaw("tts_settings");
-  let saved: Partial<TtsSettings> = {};
-  if (raw) {
-    try {
-      saved = JSON.parse(raw);
-    } catch {
-      saved = {};
-    }
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object"
+      ? (parsed as Partial<TtsSettings>)
+      : {};
+  } catch {
+    return {};
   }
+}
+
+export function getTtsSettings(): TtsSettings {
+  const saved = getSavedTtsSettingsRaw();
   return {
     ...DEFAULT_TTS_SETTINGS,
     ...saved,
+    deepgramBaseUrl:
+      saved.deepgramBaseUrl ||
+      process.env.DEEPGRAM_BASE_URL ||
+      DEFAULT_TTS_SETTINGS.deepgramBaseUrl,
+    deepgramApiKey:
+      saved.deepgramApiKey ||
+      process.env.DEEPGRAM_API_KEY ||
+      DEFAULT_TTS_SETTINGS.deepgramApiKey,
+    deepgramVoice:
+      saved.deepgramVoice || DEFAULT_TTS_SETTINGS.deepgramVoice,
   };
 }
 
 export function saveTtsSettings(patch: Partial<TtsSettings>): TtsSettings {
-  const current = getTtsSettings();
+  const saved = getSavedTtsSettingsRaw();
   const merged: TtsSettings = {
-    provider: patch.provider ?? current.provider,
+    provider: patch.provider ?? saved.provider ?? DEFAULT_TTS_SETTINGS.provider,
     edgeVoice:
-      patch.edgeVoice !== undefined ? patch.edgeVoice.trim() : current.edgeVoice,
+      patch.edgeVoice !== undefined
+        ? patch.edgeVoice.trim()
+        : saved.edgeVoice ?? DEFAULT_TTS_SETTINGS.edgeVoice,
     openaiBaseUrl:
       patch.openaiBaseUrl !== undefined
         ? patch.openaiBaseUrl.trim()
-        : current.openaiBaseUrl,
+        : saved.openaiBaseUrl ?? DEFAULT_TTS_SETTINGS.openaiBaseUrl,
     openaiApiKey:
       patch.openaiApiKey !== undefined
         ? patch.openaiApiKey.trim()
-        : current.openaiApiKey,
+        : saved.openaiApiKey ?? DEFAULT_TTS_SETTINGS.openaiApiKey,
     openaiModel:
       patch.openaiModel !== undefined
         ? patch.openaiModel.trim()
-        : current.openaiModel,
+        : saved.openaiModel ?? DEFAULT_TTS_SETTINGS.openaiModel,
     openaiVoice:
       patch.openaiVoice !== undefined
         ? patch.openaiVoice.trim()
-        : current.openaiVoice,
+        : saved.openaiVoice ?? DEFAULT_TTS_SETTINGS.openaiVoice,
+    deepgramBaseUrl:
+      patch.deepgramBaseUrl !== undefined
+        ? patch.deepgramBaseUrl.trim()
+        : saved.deepgramBaseUrl ?? "",
+    deepgramApiKey:
+      patch.deepgramApiKey !== undefined
+        ? patch.deepgramApiKey.trim()
+        : saved.deepgramApiKey ?? "",
+    deepgramVoice:
+      patch.deepgramVoice !== undefined
+        ? patch.deepgramVoice.trim()
+        : saved.deepgramVoice ?? DEFAULT_TTS_SETTINGS.deepgramVoice,
     rate:
       typeof patch.rate === "number" && Number.isFinite(patch.rate)
         ? Math.max(0.5, Math.min(2.5, patch.rate))
-        : current.rate,
+        : typeof saved.rate === "number" && Number.isFinite(saved.rate)
+        ? saved.rate
+        : DEFAULT_TTS_SETTINGS.rate,
   };
   setSettingRaw("tts_settings", JSON.stringify(merged));
-  return merged;
+  return getTtsSettings();
 }
 
 // ─── OPDS Sources ───────────────────────────────────────────────────

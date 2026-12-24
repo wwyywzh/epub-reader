@@ -45,11 +45,20 @@ function toPublicTtsSettings(): TtsSettingsPublic {
     openaiApiKeyPreview: maskApiKey(tts.openaiApiKey),
     openaiModel: tts.openaiModel,
     openaiVoice: tts.openaiVoice,
+    deepgramBaseUrl: tts.deepgramBaseUrl,
+    hasDeepgramApiKey: tts.deepgramApiKey.length > 0,
+    deepgramApiKeyPreview: maskApiKey(tts.deepgramApiKey),
+    deepgramVoice: tts.deepgramVoice,
     rate: tts.rate,
   };
 }
 
-const VALID_PROVIDERS = new Set<TtsProvider>(["edge", "openai", "browser"]);
+const VALID_PROVIDERS = new Set<TtsProvider>([
+  "edge",
+  "openai",
+  "deepgram",
+  "browser",
+]);
 
 export async function GET(req: NextRequest) {
   const denied = await requireAuth(req);
@@ -112,6 +121,18 @@ export async function PUT(req: NextRequest) {
       patch.openaiModel = body.tts.openaiModel;
     if (typeof body.tts.openaiVoice === "string")
       patch.openaiVoice = body.tts.openaiVoice;
+    if (typeof body.tts.deepgramBaseUrl === "string")
+      patch.deepgramBaseUrl = body.tts.deepgramBaseUrl;
+    if (
+      typeof body.tts.deepgramApiKey === "string" &&
+      body.tts.deepgramApiKey.trim().length > 0
+    ) {
+      patch.deepgramApiKey = body.tts.deepgramApiKey;
+    } else if (body.tts.clearDeepgramApiKey === true) {
+      patch.deepgramApiKey = "";
+    }
+    if (typeof body.tts.deepgramVoice === "string")
+      patch.deepgramVoice = body.tts.deepgramVoice;
     if (typeof body.tts.rate === "number") patch.rate = body.tts.rate;
     saveTtsSettings(patch);
   }

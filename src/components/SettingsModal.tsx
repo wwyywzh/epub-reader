@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import {
   AiSettingsPublic,
+  DEEPGRAM_TTS_VOICES,
   DEFAULT_TTS_SETTINGS,
   EDGE_TTS_VOICES,
   TtsProvider,
@@ -76,6 +77,16 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
   const [ttsOpenaiVoice, setTtsOpenaiVoice] = useState(
     DEFAULT_TTS_SETTINGS.openaiVoice
   );
+  const [deepgramBaseUrl, setDeepgramBaseUrl] = useState(
+    DEFAULT_TTS_SETTINGS.deepgramBaseUrl
+  );
+  const [deepgramApiKey, setDeepgramApiKey] = useState("");
+  const [hasDeepgramApiKey, setHasDeepgramApiKey] = useState(false);
+  const [clearDeepgramApiKey, setClearDeepgramApiKey] = useState(false);
+  const [deepgramApiKeyPreview, setDeepgramApiKeyPreview] = useState("");
+  const [deepgramVoice, setDeepgramVoice] = useState(
+    DEFAULT_TTS_SETTINGS.deepgramVoice
+  );
   const [ttsRate, setTtsRate] = useState(DEFAULT_TTS_SETTINGS.rate);
 
   // Password settings
@@ -97,6 +108,8 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
     setClearApiKey(false);
     setTtsOpenaiApiKey("");
     setClearTtsApiKey(false);
+    setDeepgramApiKey("");
+    setClearDeepgramApiKey(false);
     setNewPassword("");
     setClearPassword(false);
 
@@ -124,6 +137,10 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
             setTtsApiKeyPreview(data.tts.openaiApiKeyPreview);
             setTtsOpenaiModel(data.tts.openaiModel);
             setTtsOpenaiVoice(data.tts.openaiVoice);
+            setDeepgramBaseUrl(data.tts.deepgramBaseUrl);
+            setHasDeepgramApiKey(data.tts.hasDeepgramApiKey);
+            setDeepgramApiKeyPreview(data.tts.deepgramApiKeyPreview);
+            setDeepgramVoice(data.tts.deepgramVoice);
             setTtsRate(data.tts.rate);
           }
           setHasPassword(Boolean(data.hasPassword));
@@ -158,11 +175,18 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
           openaiBaseUrl: ttsOpenaiBaseUrl,
           openaiModel: ttsOpenaiModel,
           openaiVoice: ttsOpenaiVoice,
+          deepgramBaseUrl,
+          deepgramVoice,
           rate: ttsRate,
           ...(clearTtsApiKey
             ? { clearOpenaiApiKey: true }
             : ttsOpenaiApiKey.trim()
             ? { openaiApiKey: ttsOpenaiApiKey.trim() }
+            : {}),
+          ...(clearDeepgramApiKey
+            ? { clearDeepgramApiKey: true }
+            : deepgramApiKey.trim()
+            ? { deepgramApiKey: deepgramApiKey.trim() }
             : {}),
         },
       };
@@ -191,12 +215,16 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
       if (data.tts) {
         setHasTtsApiKey(data.tts.hasOpenaiApiKey);
         setTtsApiKeyPreview(data.tts.openaiApiKeyPreview);
+        setHasDeepgramApiKey(data.tts.hasDeepgramApiKey);
+        setDeepgramApiKeyPreview(data.tts.deepgramApiKeyPreview);
       }
       setHasPassword(Boolean(data.hasPassword));
       setApiKey("");
       setClearApiKey(false);
       setTtsOpenaiApiKey("");
       setClearTtsApiKey(false);
+      setDeepgramApiKey("");
+      setClearDeepgramApiKey(false);
       setNewPassword("");
       setClearPassword(false);
       setStatusMsg({ type: "ok", text: "设置已保存到本地 SQLite" });
@@ -370,11 +398,12 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                 <h3 className="text-sm font-semibold">听书语音引擎（TTS）</h3>
               </div>
 
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {(
                   [
                     { id: "edge", label: "Edge 免费神经" },
                     { id: "openai", label: "OpenAI 兼容" },
+                    { id: "deepgram", label: "Deepgram" },
                     { id: "browser", label: "浏览器原生" },
                   ] as Array<{ id: TtsProvider; label: string }>
                 ).map((item) => (
@@ -478,6 +507,123 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                       />
                     </div>
                   </div>
+                </div>
+              )}
+
+              {ttsProvider === "deepgram" && (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium text-[var(--text-muted)] mb-1">
+                        Deepgram API Key{" "}
+                        {hasDeepgramApiKey && `（已保存: ${deepgramApiKeyPreview}）`}
+                      </label>
+                      <input
+                        type="password"
+                        value={deepgramApiKey}
+                        onChange={(e) => {
+                          setDeepgramApiKey(e.target.value);
+                          setClearDeepgramApiKey(false);
+                        }}
+                        placeholder={
+                          hasDeepgramApiKey
+                            ? "留空保持原 Key 不变"
+                            : "输入 Deepgram API Key"
+                        }
+                        className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-transparent text-sm focus:outline-none focus:ring-2 focus:ring-amber-600/40"
+                      />
+                      {hasDeepgramApiKey && (
+                        <label className="mt-1 inline-flex items-center gap-1.5 text-[11px] text-[var(--text-muted)] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={clearDeepgramApiKey}
+                            onChange={(e) =>
+                              setClearDeepgramApiKey(e.target.checked)
+                            }
+                            className="rounded"
+                          />
+                          清除 Deepgram Key
+                        </label>
+                      )}
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-[var(--text-muted)] mb-1">
+                        Base URL（可选，支持 EU 或反代）
+                      </label>
+                      <input
+                        type="url"
+                        value={deepgramBaseUrl}
+                        onChange={(e) => setDeepgramBaseUrl(e.target.value)}
+                        placeholder="https://api.deepgram.com"
+                        className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-transparent text-sm focus:outline-none focus:ring-2 focus:ring-amber-600/40"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium text-[var(--text-muted)] mb-1">
+                        预设音色
+                      </label>
+                      <select
+                        value={
+                          DEEPGRAM_TTS_VOICES.some((v) => v.id === deepgramVoice)
+                            ? deepgramVoice
+                            : "__custom__"
+                        }
+                        onChange={(e) => {
+                          if (e.target.value !== "__custom__") {
+                            setDeepgramVoice(e.target.value);
+                          }
+                        }}
+                        className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-sm focus:outline-none focus:ring-2 focus:ring-amber-600/40"
+                      >
+                        <optgroup label="Aura-2（/v1/speak · 稳定低延迟）">
+                          {DEEPGRAM_TTS_VOICES.filter(
+                            (v) => v.group === "Aura-2"
+                          ).map((v) => (
+                            <option key={v.id} value={v.id}>
+                              {v.label}
+                            </option>
+                          ))}
+                        </optgroup>
+                        <optgroup label="Flux TTS（/v2/speak · 中英文多语种）">
+                          {DEEPGRAM_TTS_VOICES.filter(
+                            (v) => v.group === "Flux"
+                          ).map((v) => (
+                            <option key={v.id} value={v.id}>
+                              {v.label}
+                            </option>
+                          ))}
+                        </optgroup>
+                        {!DEEPGRAM_TTS_VOICES.some(
+                          (v) => v.id === deepgramVoice
+                        ) && (
+                          <option value="__custom__">
+                            自定义：{deepgramVoice || "未填写"}
+                          </option>
+                        )}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-[var(--text-muted)] mb-1">
+                        音色模型 ID (Model)
+                      </label>
+                      <input
+                        type="text"
+                        value={deepgramVoice}
+                        onChange={(e) => setDeepgramVoice(e.target.value)}
+                        placeholder="aura-2-thalia-en / flux-lijuan-zh"
+                        className="w-full px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-transparent text-sm focus:outline-none focus:ring-2 focus:ring-amber-600/40"
+                      />
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-[var(--text-muted)]">
+                    支持 Deepgram Aura（<code>aura-*</code> 自动走{" "}
+                    <code>/v1/speak</code>）与 Flux TTS（<code>flux-*</code>{" "}
+                    自动走 <code>/v2/speak</code>，中文朗读推荐{" "}
+                    <code>flux-*-zh</code>）。
+                  </p>
                 </div>
               )}
 
